@@ -10,6 +10,7 @@ _skip_if_exists:
   - README.md
   - AGENTS.md
   - .gitignore
+  - schema.yaml
 
 project_name:
   type: str

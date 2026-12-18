@@ -65,6 +65,12 @@ CODE_FILES = {
 }
 
 
+KNOWLEDGE_FILES = {
+    "scripts/check_notes.py",
+    "schema.yaml",
+}
+
+
 def render(dst: Path, answers: dict) -> Path:
     """템플릿을 dst에 생성한다."""
     data = {"project_name": "sample", "description": "시험용 저장소", **answers}
@@ -114,7 +120,9 @@ def test_expected_files(repo: tuple[Path, dict]) -> None:
     expected = set(COMMON_FILES)
     if answers["kind"] == "code":
         expected |= CODE_FILES
+        assert not (KNOWLEDGE_FILES & got), "코드 저장소에 지식 전용 파일이 생겼다"
     else:
+        expected |= KNOWLEDGE_FILES
         assert not (CODE_FILES & got), "지식 저장소에 코드 전용 파일이 생겼다"
         assert not (path / "docs/adr").exists(), (
             "지식 저장소에 빈 docs/adr 폴더가 생겼다"

@@ -1,0 +1,28 @@
+# 노트 스키마(온톨로지). 저장소가 소유하며 템플릿 갱신으로 덮어쓰지 않는다.
+# scripts/check_notes.py가 커밋과 CI에서 이 규칙으로 노트를 검사한다.
+version: 1
+
+# 검사 대상 폴더
+scope:
+  - 10-notes
+
+# 닫힌 어휘. 목록 밖의 값은 막는다.
+vocabularies:
+  tags: []
+
+# 필드 종류: enum(값 목록), date(YYYY-MM-DD), list(어휘 목록 안의 값),
+# links(위키링크 "[[노트]]" 또는 https 주소 목록), url, text
+fields:
+  type: {kind: enum, values: [note]}
+  created: {kind: date}
+  tags: {kind: list, vocabulary: tags}
+  derives_from: {kind: links}
+
+# 모든 노트에 있어야 하는 필드
+common: [type, created, tags]
+
+# 유형별 폴더와 필드. 여기 없는 필드는 쓰지 않는다.
+types:
+  note:
+    folder: 10-notes
+    optional: [derives_from]

@@ -33,6 +33,18 @@ repos:
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
+{%- if kind == 'knowledge' %}
+  - repo: local
+    hooks:
+      # 노트 머리 정보를 schema.yaml(온톨로지)에 맞춰 검사한다.
+      - id: check-notes
+        name: check notes against schema.yaml
+        entry: python scripts/check_notes.py
+        language: python
+        additional_dependencies: [pyyaml==6.0.5]
+        files: (^schema\.yaml|\.md)$
+        pass_filenames: false
+{%- endif %}
 {%- if 'python' in languages %}
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
