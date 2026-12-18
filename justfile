@@ -52,12 +52,27 @@ sync:
         git branch -D "$b"
     done
 
-# 템플릿 버전 태그를 붙여 공개. 각 저장소에 Renovate가 갱신 PR을 연다.
-# 예: just release 1.0.0
+# 템플릿 새 버전 공개: 태그 + GitHub Release(자동 릴리스 노트)
+# 번호 규칙은 README의 "버전" 섹션. 예: just release 0.2.0
 release version:
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ ! "$1" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+        echo "버전은 주.부.수 형식으로 적습니다. 예: 0.2.0"
+        exit 1
+    fi
+    pending=$(gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("work/"))] | length')
+    if [[ "$pending" != "0" ]]; then
+        echo "병합 대기 중인 작업 PR이 있습니다. 병합된 뒤 다시 실행하세요."
+        gh pr list --state open
+        exit 1
+    fi
     git switch main
     git pull --ff-only
-    git tag -a "v$1" -m "v$1"
-    git push origin "v$1"
+    git fetch --tags
+    if existing=$(git describe --exact-match --tags HEAD 2>/dev/null); then
+        echo "지금 커밋에는 이미 $existing 태그가 있습니다. 새로 병합된 변경이 없습니다."
+        exit 1
+    fi
+    gh release create "v$1" --target "$(git rev-parse HEAD)" --title "v$1" --generate-notes
+    git fetch --tags
