@@ -22,8 +22,10 @@
 
 ### 새 저장소 만들기
 
+템플릿 주소는 `gh:` 줄임 주소가 아니라 전체 https 주소로 적는다. 생성 시 주소가 `.copier-answers.yml`에 기록되는데, Renovate는 줄임 주소로는 새 버전 태그를 찾지 못한다.
+
 ```sh
-uvx copier copy gh:CleverAIFox/aind maat
+uvx copier copy https://github.com/CleverAIFox/aind.git maat
 cd maat
 git init -b main
 git add -A
