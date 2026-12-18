@@ -116,6 +116,9 @@ def test_expected_files(repo: tuple[Path, dict]) -> None:
         expected |= CODE_FILES
     else:
         assert not (CODE_FILES & got), "지식 저장소에 코드 전용 파일이 생겼다"
+        assert not (path / "docs/adr").exists(), (
+            "지식 저장소에 빈 docs/adr 폴더가 생겼다"
+        )
     if langs:
         expected.add("mise.toml")
     for lang in ("python", "java", "node"):
@@ -177,6 +180,9 @@ def test_tools_accept_config(repo: tuple[Path, dict]) -> None:
     )
     subprocess.run(["just", "--summary"], cwd=path, check=True, capture_output=True)
     subprocess.run(["bash", "-n", "scripts/github-settings.sh"], cwd=path, check=True)
+    assert os.access(path / "scripts/github-settings.sh", os.X_OK), (
+        "설정 스크립트 실행 권한 없음"
+    )
 
 
 @pytest.mark.slow
@@ -198,7 +204,7 @@ def test_hooks_pass_on_fresh_repo(repo: tuple[Path, dict]) -> None:
 
 
 def test_settings_register_renovate(repo: tuple[Path, dict]) -> None:
-    """설정 스크립트가 Renovate 앱에 저장소를 등록한다."""
+    """설정 스크립트가 Renovate 앱 추가 안내를 띄운다."""
     path, _ = repo
     script = (path / "scripts/github-settings.sh").read_text(encoding="utf-8")
-    assert "/user/installations/$iid/repositories/$rid" in script
+    assert "github.com/settings/installations" in script
