@@ -1,0 +1,22 @@
+name: 작업
+description: 해야 할 일 하나
+labels: [task]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 무엇을
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+      description: 끝났다고 판단하는 기준
+    validations:
+      required: true
+  - type: input
+    id: evidence
+    attributes:
+      label: 근거
+      description: 관련 문서, 커밋, 링크

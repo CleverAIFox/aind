@@ -1,0 +1,12 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": [
+    "config:recommended",
+    "helpers:pinGitHubActionDigests",
+    ":enablePreCommit",
+    ":semanticCommits"
+  ],
+  "labels": ["dependencies"],
+  "timezone": "Asia/Seoul",
+  "schedule": ["before 9am on monday"]
+}

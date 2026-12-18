@@ -1,0 +1,13 @@
+# 개발 도구 버전. 로컬, 에이전트, CI가 같은 버전을 쓴다. Renovate가 올린다.
+[tools]
+{%- if 'python' in languages %}
+python = "3.15"
+uv = "0.13"
+{%- endif %}
+{%- if 'java' in languages %}
+java = "temurin-25"
+{%- endif %}
+{%- if 'node' in languages %}
+node = "26"
+pnpm = "12"
+{%- endif %}

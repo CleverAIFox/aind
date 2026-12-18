@@ -1,0 +1,79 @@
+# AIND 플랫폼 저장소 템플릿 설정
+# 생성:  uvx copier copy gh:CleverAIFox/aind <폴더>
+# 갱신:  uvx copier update   (또는 Renovate가 여는 PR)
+
+_min_copier_version: "9.4"
+_subdirectory: template
+_answers_file: .copier-answers.yml
+# 프로젝트가 소유하는 파일. 처음 한 번만 만들고 템플릿 갱신 때 덮어쓰지 않는다.
+_skip_if_exists:
+  - README.md
+  - AGENTS.md
+  - .gitignore
+
+project_name:
+  type: str
+  help: 저장소 이름 (예. maat)
+  validator: >-
+    {% if not (project_name | regex_search('^[a-z0-9][a-z0-9-]*$')) %}
+    영문 소문자, 숫자, 하이픈만 쓴다.
+    {% endif %}
+
+description:
+  type: str
+  help: 한 줄 설명. README 첫 줄과 GitHub 저장소 소개에 같이 쓴다.
+
+owner:
+  type: str
+  help: GitHub 계정
+  default: CleverAIFox
+
+kind:
+  type: str
+  help: 저장소 종류
+  choices:
+    지식 저장소(Obsidian 볼트): knowledge
+    코드 저장소: code
+  default: code
+
+languages:
+  type: str
+  help: 켤 언어 층. 각 언어의 프로젝트 뼈대(uv init, Spring Initializr, create-next-app)를 만든 뒤 켠다.
+  multiselect: true
+  choices:
+    - python
+    - java
+    - node
+  default: []
+  when: "{{ kind == 'code' }}"
+
+python_dir:
+  type: str
+  help: Python 프로젝트 폴더(pyproject.toml 위치)
+  default: "."
+  when: "{{ 'python' in languages }}"
+
+java_dir:
+  type: str
+  help: Java 프로젝트 폴더(gradlew 위치)
+  default: "."
+  when: "{{ 'java' in languages }}"
+
+node_dir:
+  type: str
+  help: Node 프로젝트 폴더(package.json 위치)
+  default: "."
+  when: "{{ 'node' in languages }}"
+
+license:
+  type: str
+  help: 라이선스
+  choices:
+    MIT(코드): MIT
+    CC BY 4.0(문서·지식): CC-BY-4.0
+  default: "{{ 'CC-BY-4.0' if kind == 'knowledge' else 'MIT' }}"
+
+year:
+  type: int
+  help: 저작권 표시 연도
+  default: 2026

@@ -1,0 +1,27 @@
+.DS_Store
+.env
+.env.*
+!.env.example
+private/
+{%- if kind == 'knowledge' %}
+.trash/
+.obsidian/workspace.json
+.obsidian/workspace-mobile.json
+.obsidian/cache
+{%- endif %}
+{%- if 'python' in languages %}
+__pycache__/
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage
+{%- endif %}
+{%- if 'java' in languages %}
+.gradle/
+build/
+{%- endif %}
+{%- if 'node' in languages %}
+node_modules/
+.next/
+dist/
+{%- endif %}

@@ -1,0 +1,15 @@
+# Python 린트·형식 설정. 버전 기준은 pyproject.toml의 requires-python을 따른다.
+[lint]
+select = ["E", "W", "F", "I", "UP", "B", "SIM", "D"]
+ignore = [
+  "D100", # 모듈 docstring
+  "D104", # 패키지 docstring
+  "D105", # 매직 메서드 docstring
+  "D107", # __init__ docstring
+]
+
+[lint.pydocstyle]
+convention = "google"
+
+[lint.per-file-ignores]
+"tests/**" = ["D"]

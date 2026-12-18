@@ -1,0 +1,33 @@
+name: 버그
+description: 기대와 다르게 동작하는 것
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: 무엇이 잘못됐나
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: 재현 방법
+      description: 실행한 명령이나 순서
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 기대한 동작
+    validations:
+      required: true
+  - type: dropdown
+    id: escaped
+    attributes:
+      label: 검사를 빠져나간 결함인가
+      description: 훅·CI·리뷰를 통과한 뒤 발견됐다면 '예'. 회귀 시험을 추가하고 escaped-defect 라벨을 붙인다.
+      options:
+        - 아니오
+        - 예
+    validations:
+      required: true

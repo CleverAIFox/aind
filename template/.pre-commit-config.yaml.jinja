@@ -1,0 +1,61 @@
+# 커밋 전에 도는 빠른 검사(10초 안). 느린 검사는 CI에서 돈다.
+# 버전은 Renovate가 올린다.
+default_install_hook_types: [pre-commit, commit-msg]
+repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+        args: [--markdown-linebreak-ext=md]
+{%- if kind == 'knowledge' %}
+        exclude: ^\.obsidian/
+{%- endif %}
+      - id: end-of-file-fixer
+{%- if kind == 'knowledge' %}
+        exclude: ^\.obsidian/
+{%- endif %}
+      - id: check-yaml
+      - id: check-json
+{%- if kind == 'knowledge' %}
+        exclude: ^\.obsidian/
+{%- endif %}
+      - id: check-merge-conflict
+      - id: check-added-large-files
+        args: [--maxkb=1024]
+      - id: no-commit-to-branch
+        args: [--branch, main]
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
+{%- if 'python' in languages %}
+  - repo: https://github.com/astral-sh/ruff-pre-commit
+    rev: v0.17.8
+    hooks:
+      - id: ruff-check
+        args: [--fix]
+{%- if python_dir != '.' %}
+        files: ^{{ python_dir }}/
+{%- endif %}
+      - id: ruff-format
+        types_or: [python, pyi]
+{%- if python_dir != '.' %}
+        files: ^{{ python_dir }}/
+{%- endif %}
+{%- endif %}
+{%- if 'node' in languages %}
+  - repo: https://github.com/biomejs/pre-commit
+    rev: v2.6.11
+    hooks:
+      - id: biome-check
+        files: ^{% if node_dir != '.' %}{{ node_dir }}/{% endif %}.*\.(jsx?|tsx?|c(js|ts)|m(js|ts)|jsonc?|css)$
+{%- if node_dir == '.' %}
+        # 템플릿이 관리하는 JSON은 Biome 형식 대상에서 뺀다.
+        exclude: ^(renovate\.json|pyrightconfig\.json|\.github/.*)$
+{%- endif %}
+{%- endif %}

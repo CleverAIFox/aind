@@ -1,0 +1,33 @@
+name: 기능
+description: 새로 만들거나 바꿀 기능
+labels: [feature]
+body:
+  - type: textarea
+    id: why
+    attributes:
+      label: 왜 필요한가
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: 원하는 동작
+    validations:
+      required: true
+  - type: textarea
+    id: done
+    attributes:
+      label: 완료 조건
+    validations:
+      required: true
+  - type: dropdown
+    id: adr
+    attributes:
+      label: ADR이 필요한가
+      description: 기준은 docs/guides/adr.md
+      options:
+        - 아니오
+        - 예
+        - 모름
+    validations:
+      required: true

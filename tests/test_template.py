@@ -1,0 +1,197 @@
+"""템플릿 조합별 생성 시험.
+
+조합마다 저장소를 실제로 생성하고, 생성 결과가 깨지지 않았는지 확인한다.
+느린 시험(slow)은 생성된 저장소에서 훅을 실제로 돌린다.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from copier import run_copy
+
+ROOT = Path(__file__).resolve().parents[1]
+
+COMBOS = {
+    "knowledge": {"kind": "knowledge"},
+    "code": {"kind": "code"},
+    "python": {"kind": "code", "languages": ["python"]},
+    "java": {"kind": "code", "languages": ["java"]},
+    "node": {"kind": "code", "languages": ["node"]},
+    "all-subdirs": {
+        "kind": "code",
+        "languages": ["python", "java", "node"],
+        "python_dir": "services/judge",
+        "java_dir": "services/core",
+        "node_dir": "apps/web",
+    },
+}
+
+COMMON_FILES = {
+    ".copier-answers.yml",
+    ".editorconfig",
+    ".gitignore",
+    ".pre-commit-config.yaml",
+    "AGENTS.md",
+    "LICENSE",
+    "README.md",
+    "SECURITY.md",
+    "justfile",
+    "renovate.json",
+    "scripts/github-settings.sh",
+    "docs/guides/commit.md",
+    "docs/guides/readme.md",
+    ".github/ruleset.json",
+    ".github/PULL_REQUEST_TEMPLATE.md",
+    ".github/ISSUE_TEMPLATE/config.yml",
+    ".github/ISSUE_TEMPLATE/task.yml",
+    ".github/workflows/ci.yml",
+}
+
+CODE_FILES = {
+    "docs/guides/adr.md",
+    "docs/guides/docstring.md",
+    "docs/adr/0000-template.md",
+    ".github/ISSUE_TEMPLATE/bug.yml",
+    ".github/ISSUE_TEMPLATE/feature.yml",
+    ".github/ISSUE_TEMPLATE/research.yml",
+    ".github/workflows/dependency-review.yml",
+}
+
+
+def render(dst: Path, answers: dict) -> Path:
+    """템플릿을 dst에 생성한다."""
+    data = {"project_name": "sample", "description": "시험용 저장소", **answers}
+    run_copy(
+        str(ROOT),
+        dst,
+        data=data,
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+    )
+    return dst
+
+
+def files_in(path: Path) -> set[str]:
+    """path 아래 모든 파일의 상대 경로."""
+    return {
+        p.relative_to(path).as_posix()
+        for p in path.rglob("*")
+        if p.is_file() and ".git" not in p.relative_to(path).parts
+    }
+
+
+def pr_jobs(path: Path) -> set[str]:
+    """pull_request로 실행되는 워크플로의 잡 이름."""
+    jobs: set[str] = set()
+    for wf in (path / ".github" / "workflows").glob("*.yml"):
+        doc = yaml.safe_load(wf.read_text(encoding="utf-8"))
+        # YAML 1.1에서 on 키는 불리언 True로 읽힌다.
+        triggers = doc.get("on", doc.get(True))
+        if "pull_request" in triggers:
+            jobs.update(doc["jobs"])
+    return jobs
+
+
+@pytest.fixture(params=COMBOS, ids=list(COMBOS))
+def repo(request: pytest.FixtureRequest, tmp_path: Path) -> tuple[Path, dict]:
+    """조합 하나를 생성한다."""
+    answers = COMBOS[request.param]
+    return render(tmp_path / "repo", answers), answers
+
+
+def test_expected_files(repo: tuple[Path, dict]) -> None:
+    path, answers = repo
+    got = files_in(path)
+    langs = answers.get("languages", [])
+    expected = set(COMMON_FILES)
+    if answers["kind"] == "code":
+        expected |= CODE_FILES
+    else:
+        assert not (CODE_FILES & got), "지식 저장소에 코드 전용 파일이 생겼다"
+    if langs:
+        expected.add("mise.toml")
+    for lang in ("python", "java", "node"):
+        wf = f".github/workflows/{lang}.yml"
+        if lang in langs:
+            expected.add(wf)
+        else:
+            assert wf not in got
+    if "python" in langs:
+        pdir = answers.get("python_dir", ".")
+        prefix = "" if pdir == "." else f"{pdir}/"
+        expected |= {f"{prefix}ruff.toml", f"{prefix}pyrightconfig.json"}
+    assert expected <= got, f"빠진 파일: {sorted(expected - got)}"
+
+
+def test_no_unrendered_jinja(repo: tuple[Path, dict]) -> None:
+    path, _ = repo
+    pattern = re.compile(r"\{%|(?<!\$)\{\{")
+    for rel in files_in(path):
+        text = (path / rel).read_text(encoding="utf-8")
+        assert not pattern.search(text), f"렌더링 안 된 Jinja: {rel}"
+
+
+def test_yaml_json_parse(repo: tuple[Path, dict]) -> None:
+    path, _ = repo
+    for rel in files_in(path):
+        p = path / rel
+        if p.suffix in {".yml", ".yaml"}:
+            yaml.safe_load(p.read_text(encoding="utf-8"))
+        elif p.suffix == ".json":
+            json.loads(p.read_text(encoding="utf-8"))
+
+
+def test_ruleset_matches_pr_jobs(repo: tuple[Path, dict]) -> None:
+    path, _ = repo
+    ruleset = json.loads((path / ".github/ruleset.json").read_text(encoding="utf-8"))
+    rule = next(r for r in ruleset["rules"] if r["type"] == "required_status_checks")
+    required = {c["context"] for c in rule["parameters"]["required_status_checks"]}
+    assert required == pr_jobs(path)
+
+
+def test_license_matches_kind(repo: tuple[Path, dict]) -> None:
+    path, answers = repo
+    first = (path / "LICENSE").read_text(encoding="utf-8").splitlines()[0]
+    if answers["kind"] == "code":
+        assert first == "MIT License"
+    else:
+        assert first.startswith("Attribution 4.0 International")
+
+
+def test_tools_accept_config(repo: tuple[Path, dict]) -> None:
+    path, _ = repo
+    workflows = sorted(str(p) for p in (path / ".github/workflows").glob("*.yml"))
+    subprocess.run(["actionlint", *workflows], check=True)
+    subprocess.run(
+        ["pre-commit", "validate-config", ".pre-commit-config.yaml"],
+        cwd=path,
+        check=True,
+    )
+    subprocess.run(["just", "--summary"], cwd=path, check=True, capture_output=True)
+    subprocess.run(["bash", "-n", "scripts/github-settings.sh"], cwd=path, check=True)
+
+
+@pytest.mark.slow
+def test_hooks_pass_on_fresh_repo(repo: tuple[Path, dict]) -> None:
+    """갓 생성한 저장소가 자기 훅을 통과해야 한다."""
+    path, _ = repo
+    env = {
+        **os.environ,
+        "SKIP": os.environ.get("AIND_SKIP_HOOKS", "no-commit-to-branch"),
+    }
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    subprocess.run(
+        ["pre-commit", "run", "--all-files", "--show-diff-on-failure"],
+        cwd=path,
+        env=env,
+        check=True,
+    )

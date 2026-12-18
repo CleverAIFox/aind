@@ -1,0 +1,27 @@
+name: 조사
+description: 결정 전에 알아내야 할 것(스파이크)
+labels: [research]
+body:
+  - type: textarea
+    id: question
+    attributes:
+      label: 알아낼 질문
+    validations:
+      required: true
+  - type: input
+    id: timebox
+    attributes:
+      label: 시간 제한
+      description: 이 안에 못 끝내면 멈추고 아는 것까지 정리한다
+    validations:
+      required: true
+  - type: dropdown
+    id: output
+    attributes:
+      label: 결과를 남길 곳
+      options:
+        - ADR
+        - 이슈 댓글
+        - 볼트 노트
+    validations:
+      required: true
