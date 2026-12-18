@@ -4,7 +4,7 @@ set -euo pipefail
 
 # 병합 방식: 스쿼시만, PR 제목이 커밋 제목, 자동 병합 허용, 병합 후 브랜치 삭제
 gh repo edit \
-  --description "AIND 플랫폼 저장소 템플릿. 새 저장소를 검증된 설정으로 시작하고, 플랫폼이 바뀌면 모든 저장소가 따라오게 한다." \
+  --description "저장소 생성·갱신용 AIND 플랫폼 템플릿" \
   --enable-squash-merge --enable-merge-commit=false --enable-rebase-merge=false \
   --enable-auto-merge --delete-branch-on-merge --enable-wiki=false
 gh api -X PATCH 'repos/{owner}/{repo}' \
