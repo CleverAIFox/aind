@@ -195,3 +195,10 @@ def test_hooks_pass_on_fresh_repo(repo: tuple[Path, dict]) -> None:
         env=env,
         check=True,
     )
+
+
+def test_settings_register_renovate(repo: tuple[Path, dict]) -> None:
+    """설정 스크립트가 Renovate 앱에 저장소를 등록한다."""
+    path, _ = repo
+    script = (path / "scripts/github-settings.sh").read_text(encoding="utf-8")
+    assert "/user/installations/$iid/repositories/$rid" in script
