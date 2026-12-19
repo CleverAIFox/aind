@@ -216,3 +216,17 @@ def test_settings_register_renovate(repo: tuple[Path, dict]) -> None:
     path, _ = repo
     script = (path / "scripts/github-settings.sh").read_text(encoding="utf-8")
     assert "github.com/settings/installations" in script
+
+
+def test_hooks_run_once_per_commit(repo: tuple[Path, dict]) -> None:
+    """훅은 커밋 한 번에 한 번만 돈다. 커밋 메시지 검사만 commit-msg 단계에서 돈다."""
+    path, _ = repo
+    config = yaml.safe_load((path / ".pre-commit-config.yaml").read_text("utf-8"))
+    assert config["default_stages"] == ["pre-commit"]
+    staged = {
+        hook["id"]: hook["stages"]
+        for repo_ in config["repos"]
+        for hook in repo_["hooks"]
+        if "stages" in hook
+    }
+    assert staged == {"conventional-pre-commit": ["commit-msg"]}
