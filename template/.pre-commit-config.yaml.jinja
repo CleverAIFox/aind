@@ -1,6 +1,8 @@
 # 커밋 전에 도는 빠른 검사(10초 안). 느린 검사는 CI에서 돈다.
 # 버전은 Renovate가 올린다.
 default_install_hook_types: [pre-commit, commit-msg]
+# 단계를 적지 않은 훅은 커밋 전에만 돈다. 없으면 commit-msg 단계에서 한 번 더 돈다.
+default_stages: [pre-commit]
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
     rev: v6.0.0
