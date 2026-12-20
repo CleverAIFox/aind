@@ -231,6 +231,14 @@ def test_template_updates_skip_schedule_and_automerge(repo: tuple[Path, dict]) -
     assert rule["automergeStrategy"] == "squash"
 
 
+def test_justfile_can_run_renovate_now(repo: tuple[Path, dict]) -> None:
+    """하위 저장소에서 just renovate로 aind의 Renovate 워크플로를 바로 돌린다."""
+    path, _ = repo
+    justfile = (path / "justfile").read_text(encoding="utf-8")
+    assert "\nrenovate:" in justfile
+    assert "gh workflow run renovate.yml" in justfile
+
+
 def test_ci_blocks_leftover_template_conflicts(repo: tuple[Path, dict]) -> None:
     """copier 충돌 파일(.rej)이 남은 채로는 CI가 통과하지 않는다."""
     path, _ = repo

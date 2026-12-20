@@ -57,6 +57,17 @@ ship msg:
     gh pr merge --auto --squash --delete-branch
     git switch main
 
+# Renovate를 이 저장소에 바로 한 번 돌린다(대시보드 체크박스를 누른 뒤 등)
+# Renovate는 aind 저장소의 워크플로가 돌린다.
+renovate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    src=$(sed -n 's/^_src_path: *//p' .copier-answers.yml)
+    tpl=$(echo "$src" | sed -E 's#^https://github.com/##; s#\.git$##; s#/$##')
+    repo=$(gh repo view --json nameWithOwner --jq .nameWithOwner)
+    gh workflow run renovate.yml -R "$tpl" -f repo="$repo"
+    echo "$tpl 에서 $repo 대상 Renovate를 시작했습니다. 진행: gh run list -R $tpl --workflow renovate.yml --limit 1"
+
 # 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제
 sync:
     #!/usr/bin/env bash

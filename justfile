@@ -41,6 +41,11 @@ ship msg:
     gh pr merge --auto --squash --delete-branch
     git switch main
 
+# Renovate를 지금 돌린다. 저장소를 주면 그 저장소만. 예: just renovate CleverAIFox/vault
+renovate repo="":
+    gh workflow run renovate.yml -f repo="$1"
+    @echo "진행: gh run list --workflow renovate.yml --limit 1"
+
 # 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제
 sync:
     #!/usr/bin/env bash
