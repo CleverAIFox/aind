@@ -8,5 +8,16 @@
   ],
   "labels": ["dependencies"],
   "timezone": "Asia/Seoul",
-  "schedule": ["before 9am on monday"]
+  "schedule": ["before 9am on monday"],
+  "packageRules": [
+    {
+      "description": "aind 템플릿 갱신은 단일 관문에서 내려오는 것이라 주간 일정을 기다리지 않고, 필수 검사를 통과하면 바로 병합한다.",
+      "matchManagers": ["copier"],
+      "schedule": ["at any time"],
+      "automerge": true,
+      "automergeType": "pr",
+      "automergeStrategy": "squash",
+      "prPriority": 10
+    }
+  ]
 }

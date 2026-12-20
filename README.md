@@ -50,7 +50,22 @@ bash scripts/github-settings.sh
 
 ### 템플릿 갱신 받기
 
-Renovate가 갱신 PR을 연다. 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
+Renovate가 갱신 PR을 연다. aind 갱신 PR은 주간 일정(월요일 오전)을 기다리지 않고, 필수 검사를 통과하면 자동으로 병합된다. 템플릿 충돌로 `.rej` 파일이 남으면 CI가 막는다. Renovate 무료 앱은 저장소를 약 4시간마다만 확인하므로, aind가 직접 깨운다(아래 "하위 저장소 깨우기"). 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
+
+### 하위 저장소 깨우기
+
+`.github/workflows/wake-downstream.yml`이 두 갈래로 [scripts/wake_downstream.py](scripts/wake_downstream.py)를 돌린다.
+
+- **이벤트:** 릴리스가 공개되면 바로.
+- **정기 조정:** 매일 07:00(KST). 이벤트를 놓쳤거나 깨운 뒤에도 갱신이 안 된 저장소를 다시 잡는 안전망이다.
+
+스크립트는 GitHub App이 설치된 저장소 가운데 `.copier-answers.yml`이 aind를 가리키면서 최신 태그보다 뒤처진 곳을 찾아, 의존성 대시보드의 "run again" 체크박스를 체크한다. 체크박스 변경은 저장소 이벤트라 Renovate가 몇 분 안에 갱신 PR을 열고, 위 규칙대로 자동 병합된다. 이미 최신이거나, 이미 깨웠거나, 갱신 PR이 열려 있으면 아무것도 하지 않는다(몇 번 돌려도 결과가 같다).
+
+처음 한 번 설정:
+
+1. GitHub App을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. 권한: Contents 읽기, Issues 읽기·쓰기, Pull requests 읽기, Metadata 읽기.
+2. App을 하위 저장소(vault, maat 등)에 설치한다. 새 프로젝트를 만들면 이 설치에 저장소만 추가하면 된다.
+3. aind 저장소에 Client ID를 변수 `WAKE_APP_CLIENT_ID`로, 비공개 키를 비밀 `WAKE_APP_PRIVATE_KEY`로 넣는다. 워크플로가 실행마다 1시간짜리 설치 토큰을 새로 받는다.
 
 ## 구조
 
