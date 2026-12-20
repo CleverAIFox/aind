@@ -16,7 +16,7 @@
 | pre-commit | 커밋 전 검사 |
 | mise | 언어 도구 버전 관리(코드 저장소) |
 
-각 저장소에 [Renovate](https://github.com/apps/renovate) GitHub 앱을 설치해야 템플릿 갱신과 의존성 갱신 PR이 자동으로 열린다.
+Renovate는 Mend 앱이 아니라 이 저장소의 `renovate` 워크플로가 직접 돌린다(아래 "Renovate 실행"). 각 저장소를 그 워크플로가 쓰는 GitHub App에 추가해야 템플릿 갱신과 의존성 갱신 PR이 열린다.
 
 ## 사용법
 
@@ -50,22 +50,24 @@ bash scripts/github-settings.sh
 
 ### 템플릿 갱신 받기
 
-Renovate가 갱신 PR을 연다. aind 갱신 PR은 주간 일정(월요일 오전)을 기다리지 않고, 필수 검사를 통과하면 자동으로 병합된다. 템플릿 충돌로 `.rej` 파일이 남으면 CI가 막는다. Renovate 무료 앱은 저장소를 약 4시간마다만 확인하므로, aind가 직접 깨운다(아래 "하위 저장소 깨우기"). 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
+Renovate가 갱신 PR을 연다. aind 갱신 PR은 주간 일정(월요일 오전)을 기다리지 않고, 필수 검사를 통과하면 자동으로 병합된다. 템플릿 충돌로 `.rej` 파일이 남으면 CI가 막는다. 릴리스하면 바로 Renovate가 돈다(아래 "Renovate 실행"). 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
 
-### 하위 저장소 깨우기
+### Renovate 실행
 
-`.github/workflows/wake-downstream.yml`이 두 갈래로 [scripts/wake_downstream.py](scripts/wake_downstream.py)를 돌린다.
+Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약 4시간 주기) 릴리스 뒤 몇 분씩 기다린다. 그래서 `.github/workflows/renovate.yml`이 Renovate를 GitHub Actions에서 직접 돌린다.
 
-- **이벤트:** 릴리스가 공개되면 바로.
-- **정기 조정:** 매일 07:00(KST). 이벤트를 놓쳤거나 깨운 뒤에도 갱신이 안 된 저장소를 다시 잡는 안전망이다.
+- **이벤트:** 릴리스가 공개되면 바로. 보통 몇 분 안에 하위 저장소에 갱신 PR이 열리고 필수 검사 뒤 자동 병합된다.
+- **수동:** 대시보드 체크박스를 눌렀거나 지금 돌리고 싶으면 `just renovate`(하위 저장소에서 실행하면 그 저장소만, aind에서는 `just renovate owner/name` 또는 전부).
+- **정기:** 매일 07:00(KST). 월요일에는 외부 의존성 주간 갱신(`before 9am on monday`)도 이때 들어간다.
 
-스크립트는 GitHub App이 설치된 저장소 가운데 `.copier-answers.yml`이 aind를 가리키면서 최신 태그보다 뒤처진 곳을 찾아, 의존성 대시보드의 "run again" 체크박스를 체크한다. 체크박스 변경은 저장소 이벤트라 Renovate가 몇 분 안에 갱신 PR을 열고, 위 규칙대로 자동 병합된다. 이미 최신이거나, 이미 깨웠거나, 갱신 PR이 열려 있으면 아무것도 하지 않는다(몇 번 돌려도 결과가 같다).
+대상은 GitHub App이 설치된 저장소 전부이고(aind 자신 포함), `renovate.json`이 없는 저장소는 건너뛴다. 커밋은 GitHub API로 만들어 App 이름으로 서명된다.
 
 처음 한 번 설정:
 
-1. GitHub App을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. 권한: Contents 읽기, Issues 읽기·쓰기, Pull requests 읽기, Metadata 읽기.
-2. App을 하위 저장소(vault, maat 등)에 설치한다. 새 프로젝트를 만들면 이 설치에 저장소만 추가하면 된다.
-3. aind 저장소에 Client ID를 변수 `WAKE_APP_CLIENT_ID`로, 비공개 키를 비밀 `WAKE_APP_PRIVATE_KEY`로 넣는다. 워크플로가 실행마다 1시간짜리 설치 토큰을 새로 받는다.
+1. GitHub App을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. Repository 권한: Administration 읽기, Checks 읽기·쓰기, Commit statuses 읽기·쓰기, Contents 읽기·쓰기, Dependabot alerts 읽기, Issues 읽기·쓰기, Pull requests 읽기·쓰기, Workflows 읽기·쓰기(Metadata는 자동으로 읽기).
+2. App을 aind와 하위 저장소(vault, maat 등)에 설치한다. 새 프로젝트를 만들면 `scripts/github-settings.sh`가 이 설치 화면을 연다.
+3. aind 저장소에 Client ID를 변수 `WAKE_APP_CLIENT_ID`로, 비공개 키를 비밀 `WAKE_APP_PRIVATE_KEY`로 넣는다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
+4. Mend Renovate 앱은 제거한다. Renovate 둘이 같은 저장소를 건드리면 서로 충돌한다.
 
 ## 구조
 

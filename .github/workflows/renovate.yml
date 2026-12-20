@@ -1,0 +1,43 @@
+name: renovate
+# Renovate를 Mend 앱 대신 여기서 직접 돌린다. 큐를 기다리지 않는다.
+# 이벤트(aind 릴리스 직후, 수동 실행)가 주 경로이고, 매일 아침 정기 실행이 주간 일정과 놓친 것을 맡는다.
+# 대상은 AIND-Notification App이 설치된 저장소 전부다(aind 자신 포함).
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: "0 22 * * *" # 매일 07:00 KST. 월요일엔 주간 의존성 갱신 일정에 들어간다
+  workflow_dispatch:
+    inputs:
+      repo:
+        description: "한 저장소만 돌릴 때 owner/name (비우면 전부)"
+        required: false
+        default: ""
+permissions:
+  contents: read
+concurrency:
+  group: renovate
+  cancel-in-progress: false
+jobs:
+  renovate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      # 설치 토큰은 1시간 뒤 만료된다. 오래 사는 토큰을 쓰지 않는다.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.WAKE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WAKE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - uses: renovatebot/github-action@cd01a7e29b5091242878d716318b19d554f7ee30 # v48.0.3
+        with:
+          token: ${{ steps.app.outputs.token }}
+        env:
+          RENOVATE_AUTODISCOVER: "true"
+          RENOVATE_AUTODISCOVER_FILTER: ${{ inputs.repo || '*/*' }}
+          RENOVATE_ONBOARDING: "false"
+          RENOVATE_REQUIRE_CONFIG: "required"
+          RENOVATE_PLATFORM_COMMIT: "enabled"
+          RENOVATE_BINARY_SOURCE: "install"
+          LOG_LEVEL: info
