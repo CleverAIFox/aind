@@ -218,6 +218,26 @@ def test_settings_register_renovate(repo: tuple[Path, dict]) -> None:
     assert "github.com/settings/installations" in script
 
 
+def test_template_updates_skip_schedule_and_automerge(repo: tuple[Path, dict]) -> None:
+    """aind 갱신 PR은 주간 일정을 기다리지 않고 필수 검사 통과 후 자동 병합된다."""
+    path, _ = repo
+    config = json.loads((path / "renovate.json").read_text(encoding="utf-8"))
+    assert config["schedule"] == ["before 9am on monday"]
+    rule = next(
+        r for r in config["packageRules"] if r.get("matchManagers") == ["copier"]
+    )
+    assert rule["schedule"] == ["at any time"]
+    assert rule["automerge"] is True
+    assert rule["automergeStrategy"] == "squash"
+
+
+def test_ci_blocks_leftover_template_conflicts(repo: tuple[Path, dict]) -> None:
+    """copier 충돌 파일(.rej)이 남은 채로는 CI가 통과하지 않는다."""
+    path, _ = repo
+    ci = (path / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+    assert "git ls-files '*.rej'" in ci
+
+
 def test_hooks_run_once_per_commit(repo: tuple[Path, dict]) -> None:
     """훅은 커밋 한 번에 한 번만 돈다. 커밋 메시지 검사만 commit-msg 단계에서 돈다."""
     path, _ = repo

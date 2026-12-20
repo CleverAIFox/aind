@@ -13,6 +13,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # 템플릿 갱신이 충돌하면 copier가 .rej 파일을 남긴다. 그대로 병합되지 않게 막는다.
+      - run: |
+          rej="$(git ls-files '*.rej')"
+          if [ -n "$rej" ]; then echo "템플릿 갱신 충돌이 남아 있음:"; echo "$rej"; exit 1; fi
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       # 훅과 같은 검사를 저장소 전체에 다시 돌린다.
       # 브랜치 검사는 main에서 실패하므로, 비밀값은 GitHub push protection이 서버에서 막으므로 뺀다.

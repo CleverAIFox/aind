@@ -1,0 +1,32 @@
+name: wake-downstream
+# aind 새 버전을 하위 저장소가 바로 받게 Renovate를 깨운다.
+# 이벤트(릴리스 직후)가 주 경로이고, 하루 한 번 정기 조정이 놓친 것을 줍는다.
+on:
+  release:
+    types: [published]
+  schedule:
+    - cron: "0 22 * * *" # 매일 07:00 KST
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: wake-downstream
+  cancel-in-progress: false
+jobs:
+  wake:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 설치 토큰은 1시간 뒤 만료된다. 오래 사는 토큰을 쓰지 않는다.
+      - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        id: app
+        with:
+          client-id: ${{ vars.WAKE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.WAKE_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+      - run: python3 scripts/wake_downstream.py
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
