@@ -66,7 +66,7 @@ Renovate가 갱신 PR을 연다. 손으로 받으려면 저장소에서 `uvx cop
 | 층 | 켜지는 조건 | 더하는 것 |
 | --- | --- | --- |
 | 공통 | 항상 | 위생 훅, gitleaks, 커밋 메시지 검사, CI(check, pr-title), main 룰셋, 이슈·PR 양식, 저장소 설정 스크립트, Renovate, 커밋·README 규칙 |
-| 지식 | `kind=knowledge` | CC BY 4.0, Obsidian 설정 파일 제외 규칙, 노트 검사기(`schema.yaml` 기준, 훅·CI) |
+| 지식 | `kind=knowledge` | CC BY 4.0, Obsidian 설정 파일 제외 규칙, 노트 검사기(`schema.yaml` 기준, 훅·CI. 필드 종류, 닫힌 어휘, 링크 대상 유형, 조건부 필수, 근거 조건, 위계 순환, 이름 충돌 검사) |
 | 코드 | `kind=code` | MIT, 버그·기능·조사 이슈 양식, 의존성 검토(취약점·GPL 계열 차단), CodeQL, ADR 양식과 기준, 문서 주석 규칙 |
 | Python | `python` 선택 | ruff(훅), pyright·pytest(CI), ruff·pyright 설정 |
 | Java | `java` 선택 | Spotless·Error Prone·시험(CI, Gradle) |
