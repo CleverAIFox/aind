@@ -29,10 +29,10 @@ gh label create research --color D4C5F9 --description "조사" --force
 gh label create escaped-defect --color B60205 --description "검사를 빠져나간 결함" --force
 gh label create dependencies --color 0366D6 --description "의존성 갱신" --force
 
-# Renovate를 돌리는 GitHub App(AIND-Notification)에 이 저장소 추가. 개인 계정의 gh 토큰으로는 앱 설치 API를 쓸 수 없어서 사람이 한 번 누른다.
+# Renovate를 돌리는 GitHub App(AIND-Bot)에 이 저장소 추가. 개인 계정의 gh 토큰으로는 앱 설치 API를 쓸 수 없어서 사람이 한 번 누른다.
 # 터미널에서 직접 실행했을 때만 기본 브라우저로 설정 화면을 연다.
 url="https://github.com/settings/installations"
-echo "Renovate: 열린 화면에서 AIND-Notification → Configure → 이 저장소 추가(이미 있으면 건너뜀). $url"
+echo "Renovate: 열린 화면에서 AIND-Bot → Configure → 이 저장소 추가(이미 있으면 건너뜀). $url"
 if [[ -t 1 ]]; then
   if command -v open >/dev/null 2>&1; then
     open "$url"

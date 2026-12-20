@@ -64,9 +64,9 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 처음 한 번 설정:
 
-1. GitHub App을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. Repository 권한: Administration 읽기, Checks 읽기·쓰기, Commit statuses 읽기·쓰기, Contents 읽기·쓰기, Dependabot alerts 읽기, Issues 읽기·쓰기, Pull requests 읽기·쓰기, Workflows 읽기·쓰기(Metadata는 자동으로 읽기).
+1. GitHub App(이름 AIND-Bot)을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. Repository 권한: Administration 읽기, Checks 읽기·쓰기, Commit statuses 읽기·쓰기, Contents 읽기·쓰기, Dependabot alerts 읽기, Issues 읽기·쓰기, Pull requests 읽기·쓰기, Workflows 읽기·쓰기(Metadata는 자동으로 읽기).
 2. App을 aind와 하위 저장소(vault, maat 등)에 설치한다. 새 프로젝트를 만들면 `scripts/github-settings.sh`가 이 설치 화면을 연다.
-3. aind 저장소에 Client ID를 변수 `WAKE_APP_CLIENT_ID`로, 비공개 키를 비밀 `WAKE_APP_PRIVATE_KEY`로 넣는다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
+3. aind 저장소에 Client ID를 변수 `AIND_BOT_CLIENT_ID`로, 비공개 키를 비밀 `AIND_BOT_PRIVATE_KEY`로 넣는다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
 4. Mend Renovate 앱은 제거한다. Renovate 둘이 같은 저장소를 건드리면 서로 충돌한다.
 
 ## 구조

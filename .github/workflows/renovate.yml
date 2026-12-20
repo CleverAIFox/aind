@@ -1,7 +1,7 @@
 name: renovate
 # Renovate를 Mend 앱 대신 여기서 직접 돌린다. 큐를 기다리지 않는다.
 # 이벤트(aind 릴리스 직후, 수동 실행)가 주 경로이고, 매일 아침 정기 실행이 주간 일정과 놓친 것을 맡는다.
-# 대상은 AIND-Notification App이 설치된 저장소 전부다(aind 자신 포함).
+# 대상은 AIND-Bot App이 설치된 저장소 전부다(aind 자신 포함).
 on:
   release:
     types: [published]
@@ -27,8 +27,8 @@ jobs:
       - uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
         id: app
         with:
-          client-id: ${{ vars.WAKE_APP_CLIENT_ID }}
-          private-key: ${{ secrets.WAKE_APP_PRIVATE_KEY }}
+          client-id: ${{ vars.AIND_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.AIND_BOT_PRIVATE_KEY }}
           owner: ${{ github.repository_owner }}
       - uses: renovatebot/github-action@cd01a7e29b5091242878d716318b19d554f7ee30 # v48.0.3
         with:
