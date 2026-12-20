@@ -8,6 +8,7 @@ from __future__ import annotations
 import importlib.util
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 from types import ModuleType
 
@@ -95,6 +96,7 @@ def checker(generated: Path) -> ModuleType:
     spec = importlib.util.spec_from_file_location("check_notes", path)
     assert spec and spec.loader
     module = importlib.util.module_from_spec(spec)
+    sys.modules["check_notes"] = module
     spec.loader.exec_module(module)
     return module
 
@@ -252,3 +254,194 @@ def test_script_lints(generated: Path) -> None:
     subprocess.run(["ruff", "check", *config, script], check=True)
     subprocess.run(["ruff", "format", "--check", *config, script], check=True)
     subprocess.run(["pyright", script], cwd=ROOT, check=True)
+
+
+SCHEMA_KO = """\
+version: 1
+scope: [30-concepts, 60-sources]
+vocabularies: {}
+fields:
+  type: {kind: enum, values: [concept, source]}
+  created: {kind: date}
+  alt_labels: {kind: texts}
+  definition: {kind: text}
+  broader_generic: {kind: links, target_types: [concept]}
+  broader_partitive: {kind: links, target_types: [concept]}
+  derives_from: {kind: links, target_types: [source]}
+  access: {kind: enum, values: [public, private]}
+  url: {kind: url}
+common: [type, created]
+acyclic: [broader_generic, broader_partitive]
+unique_labels: [alt_labels]
+types:
+  concept:
+    folder: 30-concepts
+    required: [definition, derives_from]
+    optional: [alt_labels, broader_generic, broader_partitive]
+    require_link_where:
+      derives_from: {access: public}
+  source:
+    folder: 60-sources
+    required: [access]
+    optional: [url]
+    required_if:
+      url: {access: public}
+"""
+
+
+def concept(name: str, broader: str = "", source: str = "공개 자료") -> str:
+    """개념 노트 본문을 만든다."""
+    up = f'broader_generic: ["[[{broader}]]"]\n' if broader else ""
+    return (
+        f"---\ntype: concept\ncreated: 2026-12-20\nalt_labels: [{name}약어]\n"
+        f'definition: {name}의 정의\n{up}derives_from: ["[[{source}]]"]\n---\n'
+    )
+
+
+@pytest.fixture
+def ko(tmp_path: Path) -> Path:
+    """지식조직 규칙(SKOS식 위계, 공개 근거, 조건부 필수)을 쓰는 작은 볼트."""
+    (tmp_path / "schema.yaml").write_text(SCHEMA_KO, encoding="utf-8")
+    write(
+        tmp_path,
+        "60-sources/공개 자료.md",
+        "---\ntype: source\ncreated: 2026-12-20\naccess: public\n"
+        "url: https://example.org/\n---\n",
+    )
+    write(
+        tmp_path,
+        "60-sources/교안.md",
+        "---\ntype: source\ncreated: 2026-12-20\naccess: private\n---\n",
+    )
+    write(tmp_path, "30-concepts/시험.md", concept("시험"))
+    write(tmp_path, "30-concepts/단위 시험.md", concept("단위 시험", "시험"))
+    return tmp_path
+
+
+def test_ko_vault_passes(checker: ModuleType, ko: Path) -> None:
+    assert checker.check(ko) == []
+
+
+def test_texts_kind_rejects_non_strings(checker: ModuleType, ko: Path) -> None:
+    text = concept("시험").replace("alt_labels: [시험약어]", "alt_labels: [1, 2]")
+    write(ko, "30-concepts/시험.md", text)
+    assert checker.check(ko) == [
+        "30-concepts/시험.md: alt_labels: 글 목록이 아님 ([1, 2])"
+    ]
+
+
+def test_target_types_limits_link_targets(checker: ModuleType, ko: Path) -> None:
+    write(ko, "30-concepts/단위 시험.md", concept("단위 시험", "공개 자료"))
+    errs = checker.check(ko)
+    assert len(errs) == 1, errs
+    assert "broader_generic: [[공개 자료]]는 source 노트라 가리킬 수 없음" in errs[0]
+
+
+def test_required_if_public_source_needs_url(checker: ModuleType, ko: Path) -> None:
+    write(
+        ko,
+        "60-sources/공개 자료.md",
+        "---\ntype: source\ncreated: 2026-12-20\naccess: public\n---\n",
+    )
+    assert checker.check(ko) == ["60-sources/공개 자료.md: url: 필수 필드가 비었음"]
+
+
+def test_private_source_needs_no_url(checker: ModuleType, ko: Path) -> None:
+    """비공개 자료는 url 없이도 통과한다(위 고정 장치의 교안)."""
+    assert not [e for e in checker.check(ko) if "교안" in e]
+
+
+def test_concept_needs_public_evidence(checker: ModuleType, ko: Path) -> None:
+    write(ko, "30-concepts/시험.md", concept("시험", source="교안"))
+    assert checker.check(ko) == [
+        "30-concepts/시험.md: derives_from: "
+        "조건 {'access': 'public'}에 맞는 대상이 하나 이상 있어야 함"
+    ]
+
+
+def test_hierarchy_cycle_is_rejected(checker: ModuleType, ko: Path) -> None:
+    write(ko, "30-concepts/시험.md", concept("시험", "단위 시험"))
+    errs = checker.check(ko)
+    assert len(errs) == 1, errs
+    assert "위계 순환" in errs[0]
+    assert "단위 시험 → 시험 → 단위 시험" in errs[0] or (
+        "시험 → 단위 시험 → 시험" in errs[0]
+    )
+
+
+def test_cycle_across_relation_kinds(checker: ModuleType, ko: Path) -> None:
+    """종류 관계와 부분 관계를 섞은 순환도 잡는다."""
+    text = concept("시험").replace(
+        "derives_from", 'broader_partitive: ["[[단위 시험]]"]\nderives_from'
+    )
+    write(ko, "30-concepts/시험.md", text)
+    assert any("위계 순환" in e for e in checker.check(ko))
+
+
+@pytest.mark.parametrize(
+    ("old", "new", "reason"),
+    [
+        ("target_types: [source]", "target_types: [book]", "target_types book"),
+        (
+            "acyclic: [broader_generic",
+            "acyclic: [definition",
+            "acyclic 필드 definition",
+        ),
+        ("url: {access: public}", "isbn: {access: public}", "required_if 필드 isbn"),
+        ("derives_from: {access", "definition: {access", "require_link_where 필드"),
+        (
+            "alt_labels: {kind: texts}",
+            "alt_labels: {kind: texts, target_types: [concept]}",
+            "links가 아닌데 target_types",
+        ),
+    ],
+)
+def test_ko_schema_errors(
+    checker: ModuleType, ko: Path, old: str, new: str, reason: str
+) -> None:
+    assert old in SCHEMA_KO
+    (ko / "schema.yaml").write_text(SCHEMA_KO.replace(old, new, 1), encoding="utf-8")
+    errs = checker.check(ko)
+    assert any(reason in e for e in errs), errs
+    assert all(e.startswith("schema.yaml: ") for e in errs), errs
+
+
+def test_alt_label_clashing_with_other_note_name(checker: ModuleType, ko: Path) -> None:
+    text = concept("시험").replace("alt_labels: [시험약어]", "alt_labels: [단위-시험]")
+    write(ko, "30-concepts/시험.md", text)
+    errs = checker.check(ko)
+    assert len(errs) == 1, errs
+    assert errs[0].startswith("이름 충돌: ")
+    assert "30-concepts/단위 시험.md(단위 시험)" in errs[0]
+    assert "30-concepts/시험.md(단위-시험)" in errs[0]
+
+
+def test_shared_alt_label_is_a_clash(checker: ModuleType, ko: Path) -> None:
+    """두 개념이 같은 다른 이름을 쓰면 동음이의어다. 괄호 한정어로 나눠야 한다."""
+    write(ko, "30-concepts/평가.md", concept("평가").replace("평가약어", "시험약어"))
+    errs = checker.check(ko)
+    assert any(e.startswith("이름 충돌: ") and "시험약어" in e for e in errs), errs
+
+
+def test_label_case_is_ignored(checker: ModuleType, ko: Path) -> None:
+    write(ko, "30-concepts/API.md", concept("API").replace("API약어", "x"))
+    write(
+        ko,
+        "30-concepts/api 설계.md",
+        concept("api 설계").replace("api 설계약어", "Api"),
+    )
+    assert any("이름 충돌" in e for e in checker.check(ko))
+
+
+def test_qualified_homonyms_pass(checker: ModuleType, ko: Path) -> None:
+    write(ko, "30-concepts/인덱스(데이터베이스).md", concept("인덱스(데이터베이스)"))
+    write(ko, "30-concepts/인덱스(배열).md", concept("인덱스(배열)"))
+    assert checker.check(ko) == []
+
+
+def test_unique_labels_must_be_texts(checker: ModuleType, ko: Path) -> None:
+    (ko / "schema.yaml").write_text(
+        SCHEMA_KO.replace("unique_labels: [alt_labels]", "unique_labels: [definition]"),
+        encoding="utf-8",
+    )
+    assert any("unique_labels 필드 definition" in e for e in checker.check(ko))
