@@ -230,3 +230,39 @@ def test_hooks_run_once_per_commit(repo: tuple[Path, dict]) -> None:
         if "stages" in hook
     }
     assert staged == {"conventional-pre-commit": ["commit-msg"]}
+
+
+@pytest.mark.parametrize("lang", ["python", "java", "node"])
+def test_language_ignores_follow_the_layer(tmp_path: Path, lang: str) -> None:
+    """언어 층을 하위 폴더에 나중에 켜도 그 폴더의 무시 규칙이 따라온다."""
+    folder = {"python": "backend", "java": "server", "node": "frontend"}[lang]
+    base = {"project_name": "s", "description": "t", "kind": "code"}
+    run_copy(str(ROOT), tmp_path, data=base, defaults=True, vcs_ref="HEAD", quiet=True)
+    assert "__pycache__" not in (tmp_path / ".gitignore").read_text("utf-8")
+    later = {**base, "languages": [lang], f"{lang}_dir": folder}
+    run_copy(
+        str(ROOT),
+        tmp_path,
+        data=later,
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+        overwrite=True,
+        skip_if_exists=[".gitignore", "README.md", "AGENTS.md"],
+    )
+    ignore = tmp_path / folder / ".gitignore"
+    assert ignore.is_file()
+    expected = {"python": "__pycache__/", "java": ".gradle/", "node": "node_modules/"}
+    assert expected[lang] in ignore.read_text("utf-8")
+
+
+def test_root_language_keeps_ignores_in_root(tmp_path: Path) -> None:
+    """언어 폴더가 최상위면 무시 규칙은 최상위 .gitignore에 들어간다."""
+    data = {
+        "project_name": "s",
+        "description": "t",
+        "kind": "code",
+        "languages": ["python"],
+    }
+    run_copy(str(ROOT), tmp_path, data=data, defaults=True, vcs_ref="HEAD", quiet=True)
+    assert "__pycache__/" in (tmp_path / ".gitignore").read_text("utf-8")

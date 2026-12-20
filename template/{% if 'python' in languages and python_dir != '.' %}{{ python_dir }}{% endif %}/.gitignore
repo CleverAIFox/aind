@@ -1,0 +1,6 @@
+# 템플릿이 관리한다. 이 폴더만의 무시 규칙은 최상위 .gitignore에 적는다.
+__pycache__/
+.venv/
+.ruff_cache/
+.pytest_cache/
+.coverage

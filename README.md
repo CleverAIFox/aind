@@ -46,6 +46,8 @@ bash scripts/github-settings.sh
 
 설정 스크립트를 다시 돌려야 새 필수 검사(python 등)가 GitHub 룰셋에 반영된다.
 
+언어 폴더가 최상위가 아니면 그 폴더에 템플릿이 관리하는 `.gitignore`(`__pycache__/`, `node_modules/` 등)가 생긴다. 최상위 `.gitignore`는 프로젝트 소유라 나중에 켠 언어 층의 무시 규칙이 들어가지 않기 때문이다.
+
 ### 템플릿 갱신 받기
 
 Renovate가 갱신 PR을 연다. 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
