@@ -9,18 +9,18 @@ private/
 .obsidian/workspace-mobile.json
 .obsidian/cache
 {%- endif %}
-{%- if 'python' in languages %}
+{%- if 'python' in languages and python_dir == '.' %}
 __pycache__/
 .venv/
 .ruff_cache/
 .pytest_cache/
 .coverage
 {%- endif %}
-{%- if 'java' in languages %}
+{%- if 'java' in languages and java_dir == '.' %}
 .gradle/
 build/
 {%- endif %}
-{%- if 'node' in languages %}
+{%- if 'node' in languages and node_dir == '.' %}
 node_modules/
 .next/
 dist/
