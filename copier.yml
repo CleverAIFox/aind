@@ -6,9 +6,10 @@ _min_copier_version: "9.4"
 _subdirectory: template
 _answers_file: .copier-answers.yml
 # 프로젝트가 소유하는 파일. 처음 한 번만 만들고 템플릿 갱신 때 덮어쓰지 않는다.
+# AGENTS.md는 템플릿 소유다. 프로젝트 맥락은 PROJECT.md에 쓴다.
 _skip_if_exists:
   - README.md
-  - AGENTS.md
+  - PROJECT.md
   - .gitignore
   - schema.yaml
 
