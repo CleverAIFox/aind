@@ -40,6 +40,7 @@ COMMON_FILES = {
     ".pre-commit-config.yaml",
     "AGENTS.md",
     "LICENSE",
+    "PROJECT.md",
     "README.md",
     "SECURITY.md",
     "justfile",
@@ -260,6 +261,30 @@ def test_hooks_run_once_per_commit(repo: tuple[Path, dict]) -> None:
     assert staged == {"conventional-pre-commit": ["commit-msg"]}
 
 
+def test_update_keeps_project_context_and_refreshes_agents(tmp_path: Path) -> None:
+    """템플릿 갱신은 AGENTS.md를 템플릿대로 되돌리고 PROJECT.md는 덮지 않는다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    agents = path / "AGENTS.md"
+    project = path / "PROJECT.md"
+    original = agents.read_text("utf-8")
+    assert "PROJECT.md" in original, "AGENTS.md가 PROJECT.md를 가리키지 않는다"
+    agents.write_text("프로젝트가 고친 공통 규칙\n", encoding="utf-8")
+    project.write_text("# PROJECT.md\n\n이 저장소만의 맥락\n", encoding="utf-8")
+    # 갱신 때처럼 덮어쓰기로 다시 생성한다.
+    # 건너뛸 파일은 copier.yml의 _skip_if_exists가 정한다.
+    run_copy(
+        str(ROOT),
+        path,
+        data={"project_name": "sample", "description": "시험용 저장소", "kind": "code"},
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+        overwrite=True,
+    )
+    assert agents.read_text("utf-8") == original
+    assert project.read_text("utf-8") == "# PROJECT.md\n\n이 저장소만의 맥락\n"
+
+
 @pytest.mark.parametrize("lang", ["python", "java", "node"])
 def test_language_ignores_follow_the_layer(tmp_path: Path, lang: str) -> None:
     """언어 층을 하위 폴더에 나중에 켜도 그 폴더의 무시 규칙이 따라온다."""
@@ -276,7 +301,7 @@ def test_language_ignores_follow_the_layer(tmp_path: Path, lang: str) -> None:
         vcs_ref="HEAD",
         quiet=True,
         overwrite=True,
-        skip_if_exists=[".gitignore", "README.md", "AGENTS.md"],
+        skip_if_exists=[".gitignore", "README.md", "PROJECT.md"],
     )
     ignore = tmp_path / folder / ".gitignore"
     assert ignore.is_file()
