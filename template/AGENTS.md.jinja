@@ -19,7 +19,7 @@
 
 - 여러 파일의 본문을 일괄 치환(sed 등)하지 않는다.
 - 검사를 끄거나 약화하지 않는다. 테스트 삭제, assert 약화, 훅 건너뛰기를 하지 않는다.
-- 강제 푸시, 골든·스냅숏 파일 갱신, 사인오프·PR 승인은 사람이 한다. Claude Code에서는 `.claude/settings.json`과 `.claude/hooks/guard.py`가 막는다.
+- 강제 푸시, 골든·스냅숏 파일 갱신, 사인오프·PR 승인은 사람이 한다. 이 저장소에서 사람만 치는 명령(재잠금, 봉인, 도장 등)은 `.claude/human-only.txt`에 적는다. Claude Code에서는 `.claude/settings.json`과 `.claude/hooks/guard.py`가 막는다.
 - 파일을 지우거나 옮기기 전에 사람에게 묻는다.
 - 도구별 지침 파일(CLAUDE.md, HERMES.md, .hermes.md, AGENTS.override.md, .cursorrules, .kiro/steering/)을 만들지 않는다. 훅과 CI가 막는다.
 {%- if kind == 'knowledge' %}

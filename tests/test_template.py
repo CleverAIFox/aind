@@ -55,6 +55,7 @@ COMMON_FILES = {
     ".github/workflows/ci.yml",
     ".claude/settings.json",
     ".claude/hooks/guard.py",
+    ".claude/human-only.txt",
 }
 
 CODE_FILES = {
@@ -443,6 +444,58 @@ def test_claude_guard_file_writes(
     """도구별 지침 파일 쓰기만 막는다."""
     result = run_claude_guard(guarded, {"tool_name": tool, "tool_input": {field: file}})
     assert result.returncode == (2 if blocked else 0)
+
+
+FIRE_LANE_HUMAN_ONLY = (
+    "golden.py lock\nbaseline.py freeze\ndocseal stamp\nmutate.py --write --stale\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("uv run python tools/golden.py lock", True),
+        ("python tools/baseline.py freeze v1 --note x", True),
+        ("uv run tools/docseal.py stamp", True),
+        ("docseal stamp", True),
+        ("python tools/mutate.py --stale --write", True),
+        ("cd tools && python golden.py lock", True),
+        ("uv run python tools/golden.py check", False),
+        ("python tools/docseal.py check", False),
+        ("python tools/mutate.py --write", False),
+        ('git commit -m "golden.py lock 은 사람만"', False),
+    ],
+)
+def test_claude_guard_blocks_project_human_only_commands(
+    tmp_path: Path, command: str, blocked: bool
+) -> None:
+    """프로젝트가 .claude/human-only.txt에 적은 명령은 막는다(fire-lane의 재잠금 넷)."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    (path / ".claude/human-only.txt").write_text(FIRE_LANE_HUMAN_ONLY, "utf-8")
+    result = run_claude_guard(
+        path, {"tool_name": "Bash", "tool_input": {"command": command}}
+    )
+    assert result.returncode == (2 if blocked else 0), result.stderr
+
+
+def test_human_only_default_has_no_rules_and_survives_update(tmp_path: Path) -> None:
+    """기본 목록은 주석뿐이고, 템플릿 갱신은 프로젝트가 적은 목록을 덮지 않는다."""
+    data = {"project_name": "sample", "description": "시험용 저장소", "kind": "code"}
+    path = render(tmp_path / "repo", {"kind": "code"})
+    listing = path / ".claude/human-only.txt"
+    lines = listing.read_text("utf-8").splitlines()
+    assert all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines)
+    listing.write_text(FIRE_LANE_HUMAN_ONLY, "utf-8")
+    run_copy(
+        str(ROOT),
+        path,
+        data=data,
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+        overwrite=True,
+    )
+    assert listing.read_text("utf-8") == FIRE_LANE_HUMAN_ONLY
 
 
 def test_claude_settings_wire_the_guard(repo: tuple[Path, dict]) -> None:
