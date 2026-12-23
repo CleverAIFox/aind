@@ -1,0 +1,198 @@
+#!/usr/bin/env python3
+"""Claude Code PreToolUse 훅: 에이전트가 하면 안 되는 명령과 파일 쓰기를 막는다.
+
+`.claude/settings.json`의 deny 목록은 명령 앞부분만 맞춰 보므로, 플래그 위치를
+바꾸거나 명령을 이어 붙이면 빠져나간다. 이 훅은 명령을 토막 내어 다시 본다.
+
+막는 것:
+    - 강제 푸시(``--force``, ``-f``, ``--force-with-lease``, ``+`` refspec)
+    - 훅 건너뛰기(``--no-verify``, ``git commit -n``, ``SKIP=``,
+      ``core.hooksPath`` 바꾸기)
+    - 골든·스냅숏 파일 갱신(``--update-golden``, ``--snapshot-update`` 등)
+    - 사람 대신 하는 사인오프(``--signoff``, ``git commit -s``, PR 승인)
+    - 도구별 지침 파일 만들기(CLAUDE.md 등. 금지 지침 파일 훅과 같은 목록)
+
+종료 코드 2는 도구 실행을 막고 stderr를 에이전트에게 보여 준다. 표준 라이브러리만 쓴다.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import shlex
+import sys
+from pathlib import PurePosixPath
+
+FORBIDDEN_NAMES = {
+    "CLAUDE.md",
+    ".hermes.md",
+    "HERMES.md",
+    "AGENTS.override.md",
+    ".cursorrules",
+}
+GOLDEN_FLAGS = {
+    "--update-golden",
+    "--update-goldens",
+    "--update-snapshots",
+    "--snapshot-update",
+    "--update-snapshot",
+}
+GOLDEN_ENV = {"UPDATE_GOLDEN", "UPDATE_GOLDENS", "UPDATE_SNAPSHOTS", "SNAPSHOT_UPDATE"}
+HOOK_SKIP_ENV = {"SKIP", "PRE_COMMIT_ALLOW_NO_CONFIG", "HUSKY"}
+CREATING_COMMANDS = {"touch", "cp", "mv", "ln", "tee", "install"}
+ASSIGNMENT = re.compile(r"^([A-Za-z_][A-Za-z0-9_]*)=")
+
+
+def forbidden_path(path: str) -> bool:
+    """도구별 지침 파일이거나 .kiro/steering 아래 파일이면 참."""
+    parts = PurePosixPath(path.replace("\\", "/")).parts
+    if parts and parts[-1] in FORBIDDEN_NAMES:
+        return True
+    return any(parts[i : i + 2] == (".kiro", "steering") for i in range(len(parts)))
+
+
+OPERATORS = {"&&", "||", ";", "|", "&", ";;", "|&"}
+REDIRECTS = {">", ">>", ">|", "&>", "&>>"}
+WRITE_BLOCK = "도구별 지침 파일은 만들 수 없습니다. AGENTS.md나 PROJECT.md에 씁니다."
+
+
+def tokenize(command: str) -> list[str]:
+    """셸처럼 나눈다. 따옴표 안의 ; | 는 그대로 두고 연산자는 따로 뗀다."""
+    lexer = shlex.shlex(command, posix=True, punctuation_chars=True)
+    lexer.whitespace_split = True
+    try:
+        return list(lexer)
+    except ValueError:
+        return command.split()
+
+
+def segments(tokens: list[str]) -> list[list[str]]:
+    """연산자(&& || ; |)로 끊은 명령 토막들."""
+    out: list[list[str]] = [[]]
+    for t in tokens:
+        if t in OPERATORS:
+            out.append([])
+        else:
+            out[-1].append(t)
+    return [s for s in out if s]
+
+
+def git_args(tokens: list[str]) -> tuple[str, list[str]] | None:
+    """Git 하위 명령과 그 인자. 전역 옵션(-C 등)은 건너뛴다."""
+    rest = tokens[1:]
+    i = 0
+    while i < len(rest) and rest[i].startswith("-"):
+        if rest[i] in {"-C", "-c", "--git-dir", "--work-tree"}:
+            i += 1
+        i += 1
+    if i >= len(rest):
+        return None
+    return rest[i], rest[i + 1 :]
+
+
+def short_flags(args: list[str]) -> set[str]:
+    """``-fu`` 같은 묶음 짧은 플래그를 글자 하나씩 푼다."""
+    letters: set[str] = set()
+    for a in args:
+        if re.fullmatch(r"-[A-Za-z]+", a):
+            letters.update(a[1:])
+    return letters
+
+
+def check_git(name: str, args: list[str]) -> str | None:
+    """Git 하위 명령 하나를 본다."""
+    letters = short_flags(args)
+    if name == "push":
+        forced = {"--force", "--force-with-lease", "--force-if-includes"}
+        if forced & {a.split("=")[0] for a in args} or "f" in letters:
+            return "강제 푸시는 할 수 없습니다."
+        if any(a.startswith("+") for a in args):
+            return "강제 푸시(+refspec)는 할 수 없습니다."
+    if name in {"mv", "cp"} and args and forbidden_path(args[-1]):
+        return WRITE_BLOCK
+    if name == "commit":
+        if "n" in letters:
+            return "git commit -n으로 훅을 건너뛸 수 없습니다."
+        if "s" in letters:
+            return "사인오프(-s)는 사람이 합니다."
+    return None
+
+
+def check_segment(tokens: list[str]) -> str | None:
+    """한 토막을 본다. 막을 이유가 있으면 그 설명, 없으면 None."""
+    for t in tokens:
+        if m := ASSIGNMENT.match(t):
+            if m.group(1) in HOOK_SKIP_ENV:
+                return f"{m.group(1)}= 로 커밋 훅을 건너뛸 수 없습니다."
+            if m.group(1) in GOLDEN_ENV:
+                return "골든·스냅숏 파일 갱신은 사람이 합니다."
+    if GOLDEN_FLAGS & set(tokens):
+        return "골든·스냅숏 파일 갱신은 사람이 합니다."
+    if "--no-verify" in tokens:
+        return "--no-verify로 훅을 건너뛸 수 없습니다."
+    if "--signoff" in tokens:
+        return "사인오프는 사람이 합니다."
+    if any(t.startswith("core.hooksPath") for t in tokens):
+        return "core.hooksPath를 바꿔 훅을 건너뛸 수 없습니다."
+    for i, t in enumerate(tokens):
+        if t in REDIRECTS and i + 1 < len(tokens) and forbidden_path(tokens[i + 1]):
+            return WRITE_BLOCK
+    # 줄바꿈으로 이은 명령과 env 같은 감싸개 뒤의 명령도 보도록,
+    # 명령 이름이 나오는 자리를 모두 본다.
+    for i, t in enumerate(tokens):
+        name = PurePosixPath(t).name
+        sub = git_args(tokens[i:]) if name == "git" else None
+        if sub and (reason := check_git(*sub)):
+            return reason
+        if tokens[i : i + 3] == ["gh", "pr", "review"] and (
+            "--approve" in tokens or "-a" in tokens
+        ):
+            return "PR 승인은 사람이 합니다."
+        # git mv·git rm은 지침 파일을 없애는 쪽이라 막지 않는다.
+        after_git = i > 0 and PurePosixPath(tokens[i - 1]).name == "git"
+        targets = [a for a in tokens[i + 1 :] if not a.startswith("-")]
+        if name in CREATING_COMMANDS and not after_git and targets:
+            if name in {"mv", "cp", "ln", "install"}:
+                targets = targets[-1:]
+            if any(forbidden_path(a) for a in targets):
+                return WRITE_BLOCK
+    return None
+
+
+def check_bash(command: str) -> str | None:
+    """명령 전체를 토막마다 본다."""
+    for seg in segments(tokenize(command)):
+        if reason := check_segment(seg):
+            return reason
+    return None
+
+
+def check(event: dict) -> str | None:
+    """PreToolUse 입력 하나를 보고 막을 이유를 돌려준다."""
+    tool = event.get("tool_name", "")
+    data = event.get("tool_input") or {}
+    if tool == "Bash":
+        return check_bash(str(data.get("command", "")))
+    path = data.get("file_path") or data.get("notebook_path") or ""
+    if tool in {"Write", "Edit", "MultiEdit", "NotebookEdit"} and forbidden_path(
+        str(path)
+    ):
+        return WRITE_BLOCK
+    return None
+
+
+def main() -> int:
+    """stdin의 PreToolUse 입력을 검사한다. 막으면 2, 통과면 0."""
+    try:
+        event = json.load(sys.stdin)
+    except json.JSONDecodeError:
+        return 0
+    reason = check(event)
+    if reason:
+        print(f"막음(.claude/hooks/guard.py): {reason}", file=sys.stderr)
+        return 2
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
