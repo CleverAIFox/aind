@@ -1,0 +1,10 @@
+# 사람만 치는 명령. Claude Code의 .claude/hooks/guard.py가 이 명령을 막는다.
+# 이 파일은 프로젝트가 소유한다. 템플릿 갱신 때 덮어쓰지 않는다.
+#
+# 한 줄에 명령 하나. 첫 낱말은 명령 이름(경로는 보지 않음), 나머지 낱말은 그 뒤 어디에든 있으면 맞는다.
+# 골든 재잠금, 기준선 봉인, 문서 도장처럼 사람의 판단이 들어가는 그 저장소 고유 명령을 적는다.
+# 예(fire-lane):
+#   golden.py lock
+#   baseline.py freeze
+#   docseal stamp
+#   mutate.py --write --stale
