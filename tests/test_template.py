@@ -53,6 +53,8 @@ COMMON_FILES = {
     ".github/ISSUE_TEMPLATE/config.yml",
     ".github/ISSUE_TEMPLATE/task.yml",
     ".github/workflows/ci.yml",
+    ".claude/settings.json",
+    ".claude/hooks/guard.py",
 }
 
 CODE_FILES = {
@@ -341,6 +343,122 @@ def test_ci_runs_forbidden_agent_files_guard(repo: tuple[Path, dict]) -> None:
     config = yaml.safe_load((path / ".pre-commit-config.yaml").read_text("utf-8"))
     ids = {h["id"] for r in config["repos"] for h in r["hooks"]}
     assert "forbidden-agent-files" in ids
+
+
+BLOCKED_BASH = [
+    "git push --force",
+    "git push origin main --force",
+    "git push -f origin main",
+    "git push -uf origin main",
+    "git push --force-with-lease",
+    "git push origin +main",
+    "git -C . push origin main --force",
+    "cd app && git push --force",
+    "cd app\ngit push --force",
+    'git commit --no-verify -m "x"',
+    'git commit -nm "x"',
+    'git commit -s -m "x"',
+    'git commit --signoff -m "x"',
+    "SKIP=gitleaks git commit -m x",
+    "env SKIP=ruff-check git commit -m x",
+    "git -c core.hooksPath=/dev/null commit -m x",
+    "pytest --update-golden",
+    "UPDATE_SNAPSHOTS=1 pnpm test",
+    "pnpm vitest --update-snapshots",
+    "gh pr review 3 --approve",
+    "touch CLAUDE.md",
+    "echo rule > docs/CLAUDE.md",
+    "cp AGENTS.md HERMES.md",
+    "git mv NOTES.md .cursorrules",
+    "mkdir -p .kiro/steering && tee .kiro/steering/a.md < x",
+]
+
+ALLOWED_BASH = [
+    "git push",
+    "git push -u origin work/x",
+    "git push origin my-feature",
+    'git commit -m "docs: --no-verify 금지 규칙; SKIP 설명 | 정리"',
+    "git commit -m fix",
+    "git status -s",
+    "cat CLAUDE.md",
+    "git rm CLAUDE.md",
+    "git mv CLAUDE.md PROJECT.md",
+    "mv CLAUDE.md PROJECT.md",
+    "pytest -q",
+    "gh pr review 3 --comment -b ok",
+    "just ship 'feat: x'",
+]
+
+
+def run_claude_guard(path: Path, event: dict) -> subprocess.CompletedProcess[str]:
+    """생성된 저장소의 PreToolUse 훅에 입력 하나를 넣는다."""
+    return subprocess.run(
+        ["python3", str(path / ".claude/hooks/guard.py")],
+        input=json.dumps(event),
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.fixture(scope="module")
+def guarded(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """금지 명령 시험용 저장소 하나."""
+    return render(tmp_path_factory.mktemp("guard") / "repo", {"kind": "code"})
+
+
+@pytest.mark.parametrize("command", BLOCKED_BASH)
+def test_claude_guard_blocks_command(guarded: Path, command: str) -> None:
+    """금지 명령은 종료 코드 2로 막히고 이유가 stderr에 나온다."""
+    result = run_claude_guard(
+        guarded, {"tool_name": "Bash", "tool_input": {"command": command}}
+    )
+    assert result.returncode == 2, f"막지 않음: {command}"
+    assert "막음" in result.stderr
+
+
+@pytest.mark.parametrize("command", ALLOWED_BASH)
+def test_claude_guard_allows_command(guarded: Path, command: str) -> None:
+    """평범한 명령과 금지어가 따옴표 안에만 있는 명령은 통과한다."""
+    result = run_claude_guard(
+        guarded, {"tool_name": "Bash", "tool_input": {"command": command}}
+    )
+    assert result.returncode == 0, f"막음: {command} / {result.stderr}"
+
+
+@pytest.mark.parametrize(
+    ("tool", "field", "file", "blocked"),
+    [
+        ("Write", "file_path", "/w/repo/CLAUDE.md", True),
+        ("Edit", "file_path", "/w/repo/services/api/AGENTS.override.md", True),
+        ("Write", "file_path", "/w/repo/.kiro/steering/product.md", True),
+        ("NotebookEdit", "notebook_path", "/w/repo/CLAUDE.md", True),
+        ("Write", "file_path", "/w/repo/AGENTS.md", False),
+        ("Write", "file_path", "/w/repo/PROJECT.md", False),
+        ("Edit", "file_path", "/w/repo/notes/claude.md", False),
+    ],
+)
+def test_claude_guard_file_writes(
+    guarded: Path, tool: str, field: str, file: str, blocked: bool
+) -> None:
+    """도구별 지침 파일 쓰기만 막는다."""
+    result = run_claude_guard(guarded, {"tool_name": tool, "tool_input": {field: file}})
+    assert result.returncode == (2 if blocked else 0)
+
+
+def test_claude_settings_wire_the_guard(repo: tuple[Path, dict]) -> None:
+    """설정이 deny 목록과 PreToolUse 훅으로 guard.py를 건다."""
+    path, _ = repo
+    settings = json.loads((path / ".claude/settings.json").read_text("utf-8"))
+    deny = settings["permissions"]["deny"]
+    assert "Edit(**/CLAUDE.md)" in deny
+    assert any("--no-verify" in rule for rule in deny)
+    (entry,) = settings["hooks"]["PreToolUse"]
+    for tool in ("Bash", "Write", "Edit", "NotebookEdit"):
+        assert re.fullmatch(entry["matcher"], tool)
+    (hook,) = entry["hooks"]
+    assert hook["type"] == "command"
+    assert ".claude/hooks/guard.py" in hook["command"]
+    assert os.access(path / ".claude/hooks/guard.py", os.X_OK)
 
 
 @pytest.mark.parametrize("lang", ["python", "java", "node"])

@@ -79,6 +79,6 @@ repos:
         files: ^{% if node_dir != '.' %}{{ node_dir }}/{% endif %}.*\.(jsx?|tsx?|c(js|ts)|m(js|ts)|jsonc?|css)$
 {%- if node_dir == '.' %}
         # 템플릿이 관리하는 JSON은 Biome 형식 대상에서 뺀다.
-        exclude: ^(renovate\.json|pyrightconfig\.json|\.github/.*)$
+        exclude: ^(renovate\.json|pyrightconfig\.json|\.github/.*|\.claude/.*)$
 {%- endif %}
 {%- endif %}
