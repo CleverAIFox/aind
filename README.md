@@ -66,7 +66,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 1. GitHub App(이름 AIND-Bot)을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. Repository 권한: Administration 읽기, Checks 읽기·쓰기, Commit statuses 읽기·쓰기, Contents 읽기·쓰기, Dependabot alerts 읽기, Issues 읽기·쓰기, Pull requests 읽기·쓰기, Workflows 읽기·쓰기(Metadata는 자동으로 읽기).
 2. App을 aind와 하위 저장소(vault, maat 등)에 설치한다. 새 프로젝트를 만들면 `scripts/github-settings.sh`가 이 설치 화면을 연다.
-3. aind 저장소에 Client ID를 변수 `AIND_BOT_CLIENT_ID`로, 비공개 키를 비밀 `AIND_BOT_PRIVATE_KEY`로 넣는다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
+3. aind 저장소에 Client ID를 변수 `AIND_BOT_CLIENT_ID`로 넣는다. 내려받은 비공개 키는 `just bot-key <키 파일 경로>`로 비밀 `AIND_BOT_PRIVATE_KEY`에 넣는다. 키 파일을 확인하고 비밀 넣기가 성공한 뒤에만 키 파일을 지우므로, 경로가 틀리면 아무것도 지우지 않고 멈춘다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
 4. Mend Renovate 앱은 제거한다. Renovate 둘이 같은 저장소를 건드리면 서로 충돌한다.
 
 ## 구조
@@ -108,7 +108,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 0.x 동안은 안정 전이라, 주 번호를 올릴 변경도 부 번호로 올린다. 1.0.0은 볼트와 마아트에 적용해 검증한 뒤에 낸다.
 
-`just release <버전>`이 태그와 GitHub Release를 함께 만든다. 릴리스 노트는 지난 버전 이후 병합된 PR 제목으로 자동 작성되므로, 버전별 변경은 [Releases](https://github.com/CleverAIFox/aind/releases)에서 본다.
+`just release <버전>`이 태그와 GitHub Release를 함께 만든다. 열린 작업 PR(`work/` 브랜치)이 있으면 필수 검사와 자동 병합을 기다린 뒤 태그를 붙이고, 검사가 실패하거나 자동 병합이 꺼져 있거나 PR이 닫히면 태그 없이 멈춘다. 릴리스 뒤에는 그 릴리스로 시작된 Renovate 실행을 끝날 때까지 지켜보고, 실행이 실패하면 실패로 끝난다. 릴리스 노트는 지난 버전 이후 병합된 PR 제목으로 자동 작성되므로, 버전별 변경은 [Releases](https://github.com/CleverAIFox/aind/releases)에서 본다.
 
 ## 기여
 

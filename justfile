@@ -57,7 +57,14 @@ sync:
         git branch -D "$b"
     done
 
-# 템플릿 새 버전 공개: 태그 + GitHub Release(자동 릴리스 노트)
+# AIND-Bot 비공개 키를 aind 비밀 AIND_BOT_PRIVATE_KEY에 넣고 키 파일을 지운다
+# 키 파일 확인 → 비밀 넣기 성공 → 그다음에만 삭제. 경로가 틀리면 지우기 전에 멈춘다.
+# 예: just bot-key ~/Downloads/aind-bot.2026-12-23.private-key.pem
+bot-key path:
+    test -f "$1" && grep -q 'BEGIN .*PRIVATE KEY' "$1" && gh secret set AIND_BOT_PRIVATE_KEY < "$1" && rm "$1" && echo "비밀을 넣고 키 파일을 지웠습니다: $1"
+
+# 템플릿 새 버전 공개: 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 태그 + GitHub Release(자동 릴리스 노트)
+# 그 릴리스로 시작된 Renovate 실행을 끝까지 지켜본다.
 # 번호 규칙은 README의 "버전" 섹션. 예: just release 0.2.0
 release version:
     #!/usr/bin/env bash
@@ -66,12 +73,38 @@ release version:
         echo "버전은 주.부.수 형식으로 적습니다. 예: 0.2.0"
         exit 1
     fi
-    pending=$(gh pr list --state open --json headRefName --jq '[.[] | select(.headRefName | startswith("work/"))] | length')
-    if [[ "$pending" != "0" ]]; then
-        echo "병합 대기 중인 작업 PR이 있습니다. 병합된 뒤 다시 실행하세요."
-        gh pr list --state open
-        exit 1
-    fi
+    pending=$(gh pr list --state open --json number,headRefName --jq '.[] | select(.headRefName | startswith("work/")) | .number')
+    for n in $pending; do
+        echo "PR #$n: 필수 검사와 병합을 기다립니다."
+        deadline=$(( $(date +%s) + 1800 ))
+        while :; do
+            read -r state auto < <(gh pr view "$n" --json state,autoMergeRequest --jq '"\(.state) \(.autoMergeRequest != null)"')
+            if [[ "$state" == "MERGED" ]]; then
+                echo "PR #$n: 병합됨."
+                break
+            fi
+            if [[ "$state" != "OPEN" ]]; then
+                echo "PR #$n 이 병합되지 않고 닫혔습니다. 확인한 뒤 다시 실행하세요."
+                exit 1
+            fi
+            # 검사가 아직 등록되지 않았으면 gh가 오류를 내므로 실패 0개로 본다.
+            failed=$(gh pr checks "$n" --required --json bucket --jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length' 2>/dev/null || true)
+            if [[ -n "$failed" && "$failed" != "0" ]]; then
+                echo "PR #$n 의 필수 검사가 실패했습니다."
+                gh pr checks "$n" --required || true
+                exit 1
+            fi
+            if [[ "$auto" != "true" ]]; then
+                echo "PR #$n 에 자동 병합이 켜져 있지 않습니다. 병합할지 정한 뒤 다시 실행하세요."
+                exit 1
+            fi
+            if (( $(date +%s) > deadline )); then
+                echo "PR #$n 이 30분 안에 병합되지 않았습니다. gh pr view $n 으로 확인하세요."
+                exit 1
+            fi
+            sleep 15
+        done
+    done
     git switch main
     git pull --ff-only
     git fetch --tags
@@ -79,5 +112,19 @@ release version:
         echo "지금 커밋에는 이미 $existing 태그가 있습니다. 새로 병합된 변경이 없습니다."
         exit 1
     fi
-    gh release create "v$1" --target "$(git rev-parse HEAD)" --title "v$1" --generate-notes
+    sha=$(git rev-parse HEAD)
+    gh release create "v$1" --target "$sha" --title "v$1" --generate-notes
     git fetch --tags
+    # 같은 커밋에는 태그가 하나뿐이라(위 검사) 릴리스 이벤트와 커밋으로 이번 실행을 가린다.
+    run=""
+    for _ in $(seq 1 40); do
+        run=$(gh run list --workflow renovate.yml --event release --limit 10 --json databaseId,headSha --jq "[.[] | select(.headSha == \"$sha\")][0].databaseId // empty")
+        [[ -n "$run" ]] && break
+        sleep 3
+    done
+    if [[ -z "$run" ]]; then
+        echo "v$1 릴리스로 시작된 Renovate 실행을 2분 안에 찾지 못했습니다. gh run list --workflow renovate.yml 로 확인하세요."
+        exit 1
+    fi
+    echo "Renovate 실행 $run 을 지켜봅니다."
+    gh run watch "$run" --exit-status
