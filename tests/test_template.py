@@ -285,6 +285,64 @@ def test_update_keeps_project_context_and_refreshes_agents(tmp_path: Path) -> No
     assert project.read_text("utf-8") == "# PROJECT.md\n\n이 저장소만의 맥락\n"
 
 
+FORBIDDEN_AGENT_FILES = [
+    "CLAUDE.md",
+    "docs/CLAUDE.md",
+    ".hermes.md",
+    "HERMES.md",
+    "AGENTS.override.md",
+    "services/api/AGENTS.override.md",
+    ".cursorrules",
+    ".kiro/steering/product.md",
+]
+
+
+def run_guard(path: Path) -> subprocess.CompletedProcess[str]:
+    """생성된 저장소에서 금지 지침 파일 훅만 전체 파일에 돌린다."""
+    subprocess.run(["git", "init", "-q", "-b", "work"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    return subprocess.run(
+        ["pre-commit", "run", "forbidden-agent-files", "--all-files"],
+        cwd=path,
+        capture_output=True,
+        text=True,
+    )
+
+
+@pytest.mark.parametrize("rel", FORBIDDEN_AGENT_FILES)
+def test_forbidden_agent_file_fails_hook(tmp_path: Path, rel: str) -> None:
+    """도구별 지침 파일이 있으면 훅이 실패한다. 어느 폴더에 있어도 같다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    target = path / rel
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("지침\n", encoding="utf-8")
+    result = run_guard(path)
+    assert result.returncode != 0, f"{rel}이 훅을 통과했다"
+    assert rel in result.stdout
+
+
+def test_allowed_agent_files_pass_hook(tmp_path: Path) -> None:
+    """AGENTS.md, PROJECT.md와 이름이 비슷한 파일은 막지 않는다."""
+    path = render(tmp_path / "repo", {"kind": "knowledge"})
+    for rel in ("docs/AGENTS.md", "notes/claude.md", "kiro/steering/note.md"):
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text("내용\n", encoding="utf-8")
+    result = run_guard(path)
+    assert result.returncode == 0, result.stdout
+
+
+def test_ci_runs_forbidden_agent_files_guard(repo: tuple[Path, dict]) -> None:
+    """CI의 pre-commit 실행이 금지 지침 파일 훅을 건너뛰지 않는다."""
+    path, _ = repo
+    ci = yaml.safe_load((path / ".github/workflows/ci.yml").read_text("utf-8"))
+    steps = ci["jobs"]["check"]["steps"]
+    step = next(s for s in steps if "pre-commit run --all-files" in s.get("run", ""))
+    assert "forbidden-agent-files" not in step.get("env", {}).get("SKIP", "")
+    config = yaml.safe_load((path / ".pre-commit-config.yaml").read_text("utf-8"))
+    ids = {h["id"] for r in config["repos"] for h in r["hooks"]}
+    assert "forbidden-agent-files" in ids
+
+
 @pytest.mark.parametrize("lang", ["python", "java", "node"])
 def test_language_ignores_follow_the_layer(tmp_path: Path, lang: str) -> None:
     """언어 층을 하위 폴더에 나중에 켜도 그 폴더의 무시 규칙이 따라온다."""

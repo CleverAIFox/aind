@@ -35,6 +35,15 @@ repos:
     hooks:
       - id: conventional-pre-commit
         stages: [commit-msg]
+  - repo: local
+    hooks:
+      # 도구별 지침 파일은 AGENTS.md를 가리거나 덮어쓴다. 규칙은 AGENTS.md와 PROJECT.md에만 둔다.
+      # CI도 같은 훅을 돌리므로 훅을 건너뛰고 커밋해도 PR에서 막힌다.
+      - id: forbidden-agent-files
+        name: forbidden agent instruction files
+        entry: "금지된 지침 파일입니다. 공통 규칙은 AGENTS.md, 이 저장소의 규칙은 PROJECT.md에 씁니다"
+        language: fail
+        files: (^|/)(CLAUDE\.md|\.hermes\.md|HERMES\.md|AGENTS\.override\.md|\.cursorrules)$|(^|/)\.kiro/steering/
 {%- if kind == 'knowledge' %}
   - repo: local
     hooks:
