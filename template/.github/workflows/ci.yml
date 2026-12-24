@@ -24,7 +24,7 @@ jobs:
         env:
           SKIP: no-commit-to-branch,gitleaks
   pr-title:
-    # 스쿼시 병합이라 PR 제목이 main의 커밋 메시지가 된다.
+    # 스쿼시 병합이라 PR 제목이 main의 커밋 메시지가 된다. PR 본문의 근거 칸도 여기서 본다.
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
@@ -33,3 +33,12 @@ jobs:
       - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # PR 본문의 "## 근거" 칸을 검사한다. 근거가 없으면 "없음: 이유". 봇 PR(Renovate 등)은 건너뛴다.
+      - if: github.event.pull_request.user.type != 'Bot'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: github.event.pull_request.user.type != 'Bot'
+        env:
+          BODY: ${{ github.event.pull_request.body }}
+        run: printf '%s' "$BODY" | python3 scripts/pr_evidence.py

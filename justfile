@@ -18,8 +18,9 @@ check-python:
     uv run pyright && uv run pytest
 
 # 변경을 브랜치로 커밋하고 PR을 열어 자동 병합을 켠 뒤, 필수 검사와 병합을 기다려 just sync
-# 예: just ship "docs: 원칙 7개 초안"
-ship msg:
+# 근거를 두 번째 인자로 주거나 물음에 답한다. 본문을 더 쓰려면 SHIP_BODY_FILE=<파일>.
+# 예: just ship "docs: 원칙 7개 초안" "CleverAIFox/vault#38"
+ship msg evidence="":
     #!/usr/bin/env bash
     set -euo pipefail
     if [[ -z "$(git status --porcelain)" ]]; then
@@ -29,6 +30,19 @@ ship msg:
     git status --short
     read -r -p "위 변경을 모두 커밋할까요? [y/N] " ok
     [[ "$ok" == "y" ]] || exit 1
+    evidence="$2"
+    if [[ -z "$evidence" ]]; then
+        read -r -p "근거(출처·링크. 없으면 '없음: 이유'): " evidence
+    fi
+    # PR 본문: SHIP_BODY_FILE(무엇·왜·갱신 시 영향 등, 선택) + 근거 칸. CI와 같은 규칙으로 먼저 검사한다.
+    body="$(mktemp)"
+    trap 'rm -f "$body"' EXIT
+    if [[ -n "${SHIP_BODY_FILE:-}" ]]; then
+        cat "$SHIP_BODY_FILE" > "$body"
+        printf '\n\n' >> "$body"
+    fi
+    printf '## 근거\n\n%s\n' "$evidence" >> "$body"
+    python3 template/scripts/pr_evidence.py < "$body"
     branch="work/$(date +%Y%m%d-%H%M%S)"
     git switch -c "$branch"
     git add -A
@@ -38,7 +52,7 @@ ship msg:
         git commit -m "$1"
     fi
     git push -u origin "$branch"
-    gh pr create --fill
+    gh pr create --title "$1" --body-file "$body"
     gh pr merge --auto --squash --delete-branch
     echo "필수 검사와 병합을 기다립니다(최대 30분). 기다리지 않으려면 Ctrl-C, 나중에 just sync."
     deadline=$(( $(date +%s) + 1800 ))
