@@ -101,7 +101,8 @@ new name dir *copier_args:
         echo "GitHub에 이미 $repo 가 있습니다."
         exit 1
     fi
-    src="${AIND_TEMPLATE:-gh:CleverAIFox/aind}"
+    # 줄임 주소(gh:)로 만들면 Renovate가 새 버전 태그를 찾지 못한다(README).
+    src="${AIND_TEMPLATE:-https://github.com/CleverAIFox/aind.git}"
     echo "1/6 템플릿으로 생성: $src → $dir"
     uvx copier copy "$src" "$dir" --data project_name="$name" --data owner="$owner" "$@"
     cd "$dir"

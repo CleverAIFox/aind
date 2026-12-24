@@ -1016,6 +1016,12 @@ def test_warmstart_fails_when_renovate_misses_repo(tmp_path: Path) -> None:
     assert "Renovate가 tester/fresh 를 보지 못했습니다" in out
 
 
+def test_warmstart_uses_full_template_url() -> None:
+    """Renovate가 태그를 찾도록 기본 템플릿 주소는 전체 https 주소다."""
+    justfile = (ROOT / "justfile").read_text("utf-8")
+    assert "${AIND_TEMPLATE:-https://github.com/CleverAIFox/aind.git}" in justfile
+
+
 def test_warmstart_refuses_non_empty_dir(tmp_path: Path) -> None:
     """비어 있지 않은 폴더에는 만들지 않는다."""
     (tmp_path / "busy").mkdir()
