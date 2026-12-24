@@ -62,6 +62,7 @@ CODE_FILES = {
     "docs/guides/adr.md",
     "docs/guides/docstring.md",
     "docs/adr/0000-template.md",
+    "docs/analysis/_template.md",
     ".github/ISSUE_TEMPLATE/bug.yml",
     ".github/ISSUE_TEMPLATE/feature.yml",
     ".github/ISSUE_TEMPLATE/research.yml",
@@ -189,6 +190,20 @@ def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
     lines = (path / ".gitignore").read_text("utf-8").splitlines()
     assert ".tmp/" in lines
     assert "private/" not in lines
+
+
+def test_analysis_note_template_sections(repo: tuple[Path, dict]) -> None:
+    """분석 노트 양식은 머리말(재현 명령 포함)과 질문·발견·그래서·한계 절을 둔다."""
+    path, answers = repo
+    note = path / "docs/analysis/_template.md"
+    assert note.exists() == (answers["kind"] == "code")
+    if not note.exists():
+        return
+    text = note.read_text("utf-8")
+    head = yaml.safe_load(text.split("---")[1])
+    assert set(head) == {"date", "source", "conditions", "count", "reproduce"}
+    headings = re.findall(r"^## (.+)$", text, flags=re.M)
+    assert headings == ["질문", "발견", "그래서", "한계"]
 
 
 def test_license_matches_kind(repo: tuple[Path, dict]) -> None:
