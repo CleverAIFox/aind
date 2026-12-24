@@ -17,7 +17,7 @@ check:
 check-python:
     uv run pyright && uv run pytest
 
-# 변경을 브랜치로 커밋하고 PR을 열어, CI 통과 시 자동 병합
+# 변경을 브랜치로 커밋하고 PR을 열어 자동 병합을 켠 뒤, 필수 검사와 병합을 기다려 just sync
 # 예: just ship "docs: 원칙 7개 초안"
 ship msg:
     #!/usr/bin/env bash
@@ -40,7 +40,32 @@ ship msg:
     git push -u origin "$branch"
     gh pr create --fill
     gh pr merge --auto --squash --delete-branch
-    git switch main
+    echo "필수 검사와 병합을 기다립니다(최대 30분). 기다리지 않으려면 Ctrl-C, 나중에 just sync."
+    deadline=$(( $(date +%s) + 1800 ))
+    while :; do
+        state=$(gh pr view "$branch" --json state --jq .state)
+        if [[ "$state" == "MERGED" ]]; then
+            echo "병합됨."
+            break
+        fi
+        if [[ "$state" != "OPEN" ]]; then
+            echo "PR이 병합되지 않고 닫혔습니다. gh pr view $branch 로 확인하세요."
+            exit 1
+        fi
+        # 검사가 아직 등록되지 않았으면 gh가 오류를 내므로 실패 0개로 본다.
+        failed=$(gh pr checks "$branch" --required --json bucket --jq '[.[] | select(.bucket == "fail" or .bucket == "cancel")] | length' 2>/dev/null || true)
+        if [[ -n "$failed" && "$failed" != "0" ]]; then
+            echo "필수 검사가 실패했습니다. 이 브랜치($branch)에서 고쳐 커밋하고 git push 하면 다시 검사합니다."
+            gh pr checks "$branch" --required || true
+            exit 1
+        fi
+        if (( $(date +%s) > deadline )); then
+            echo "30분 안에 병합되지 않았습니다. 병합되면 just sync를 실행하세요."
+            exit 1
+        fi
+        sleep 15
+    done
+    just sync
 
 # Renovate를 지금 돌린다. 저장소를 주면 그 저장소만. 예: just renovate CleverAIFox/vault
 renovate repo="":

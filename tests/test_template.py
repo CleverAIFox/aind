@@ -404,6 +404,105 @@ def test_clean_records_answer_for_undecided(
     assert (path / "notes.bak").exists() == (section == "[둘 것]")
 
 
+COMMON_BUTTONS = {"setup", "sync", "check", "ship", "clean"}
+
+SHIP_GH = """#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  "pr view "*) echo "$GH_STATE" ;;
+  "pr checks "*) [[ "$GH_FAILED" == "0" ]] && echo 0 || { echo 1; } ;;
+esac
+exit 0
+"""
+
+
+def run_ship(tmp_path: Path, state: str, failed: str) -> tuple[Path, int, str, str]:
+    """가짜 gh와 로컬 원격으로 just ship을 돌린다: (저장소, 종료 코드, 출력, gh 기록)"""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    remote = tmp_path / "remote.git"
+    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    for cmd in (
+        ["init", "-q", "-b", "main"],
+        ["add", "-A"],
+        ["commit", "-q", "-m", "chore: 처음"],
+        ["remote", "add", "origin", str(remote)],
+        ["push", "-q", "-u", "origin", "main"],
+    ):
+        subprocess.run(
+            ["git", *cmd], cwd=path, check=True, env={**os.environ, **GIT_ENV}
+        )
+    (path / "note.md").write_text("변경\n", "utf-8")
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(SHIP_GH, "utf-8")
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        **os.environ,
+        **GIT_ENV,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(log),
+        "GH_STATE": state,
+        "GH_FAILED": failed,
+    }
+    result = subprocess.run(
+        ["just", "ship", "docs: 메모 추가"],
+        cwd=path,
+        env=env,
+        input="y\n",
+        capture_output=True,
+        text=True,
+    )
+    return path, result.returncode, result.stdout + result.stderr, log.read_text()
+
+
+GIT_ENV = {
+    "GIT_AUTHOR_NAME": "t",
+    "GIT_AUTHOR_EMAIL": "t@example.com",
+    "GIT_COMMITTER_NAME": "t",
+    "GIT_COMMITTER_EMAIL": "t@example.com",
+}
+
+
+def current_branch(path: Path) -> str:
+    """지금 브랜치 이름."""
+    return subprocess.run(
+        ["git", "branch", "--show-current"],
+        cwd=path,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+
+
+def test_common_buttons_exist(repo: tuple[Path, dict]) -> None:
+    """공통 버튼 다섯 개가 모든 저장소에 있다."""
+    path, _ = repo
+    summary = subprocess.run(
+        ["just", "--summary"], cwd=path, check=True, capture_output=True, text=True
+    )
+    assert set(summary.stdout.split()) >= COMMON_BUTTONS
+    agents = (path / "AGENTS.md").read_text("utf-8")
+    assert "세 번 친 뒤에 `project.just`에 만든다" in agents
+
+
+def test_ship_waits_for_merge_then_syncs(tmp_path: Path) -> None:
+    """ship은 자동 병합을 켜고, 병합되면 sync(끝에 clean)까지 가서 main에 선다."""
+    path, code, out, calls = run_ship(tmp_path, "MERGED", "0")
+    assert code == 0, out
+    assert "pr merge --auto --squash --delete-branch" in calls
+    assert "병합됨." in out
+    assert current_branch(path) == "main"
+
+
+def test_ship_stops_on_failed_checks(tmp_path: Path) -> None:
+    """필수 검사가 실패하면 sync하지 않고 작업 브랜치에 남는다."""
+    path, code, out, _ = run_ship(tmp_path, "OPEN", "1")
+    assert code == 1
+    assert "필수 검사가 실패했습니다" in out
+    assert current_branch(path).startswith("work/")
+
+
 def test_sync_ends_with_clean(repo: tuple[Path, dict]) -> None:
     """just sync가 끝에서 just clean을 부른다."""
     path, _ = repo
