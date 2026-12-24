@@ -225,6 +225,59 @@ def test_hooks_pass_on_fresh_repo(repo: tuple[Path, dict]) -> None:
     )
 
 
+FAKE_GH = """#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  "repo view --json isPrivate --jq .isPrivate") echo "$GH_PRIVATE" ;;
+  *rulesets*|*secret_scanning*) [[ "$GH_PRIVATE" == "true" ]] && exit 1 ;;
+esac
+case "$*" in
+  *"rulesets --jq"*) echo 7 ;;
+  *"rulesets/7 --jq"*) echo "0 never" ;;
+esac
+exit 0
+"""
+
+
+def run_settings(path: Path, tmp_path: Path, private: bool) -> tuple[int, str, str]:
+    """가짜 gh로 설정 스크립트를 돌린다. 종료 코드, 출력, gh 호출 기록."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(FAKE_GH, "utf-8")
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "gh.log"
+    env = {
+        **os.environ,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(log),
+        "GH_PRIVATE": "true" if private else "false",
+    }
+    result = subprocess.run(
+        ["bash", "scripts/github-settings.sh"],
+        cwd=path,
+        env=env,
+        capture_output=True,
+        text=True,
+        stdin=subprocess.DEVNULL,
+    )
+    return result.returncode, result.stdout, log.read_text("utf-8")
+
+
+@pytest.mark.parametrize("private", [True, False])
+def test_settings_script_handles_private_repo(tmp_path: Path, private: bool) -> None:
+    """비공개 저장소는 비밀값 스캔과 룰셋을 건너뛰고 이유를 출력한다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    code, out, calls = run_settings(path, tmp_path, private)
+    assert code == 0, out
+    assert ("secret_scanning" in calls) != private
+    assert ("rulesets" in calls) != private
+    if private:
+        assert "비밀값 스캔: 건너뜀" in out
+        assert "룰셋: 건너뜀" in out
+    else:
+        assert "룰셋 확인: 관리자도 필수 검사를 우회할 수 없음" in out
+
+
 def test_settings_register_renovate(repo: tuple[Path, dict]) -> None:
     """설정 스크립트가 Renovate 앱 추가 안내를 띄운다."""
     path, _ = repo
