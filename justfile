@@ -58,7 +58,7 @@ milestone version desc="":
         gh api -X POST 'repos/{owner}/{repo}/milestones' -f title="$1" -f description="$2" --jq '"마일스톤 \(.title) 을 만들었습니다: \(.html_url)"'
     fi
 
-# 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제
+# 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제, just clean
 sync:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -68,6 +68,12 @@ sync:
     for b in $(git branch --format '%(refname:short) %(upstream:track)' | awk '$2 == "[gone]" {print $1}'); do
         git branch -D "$b"
     done
+    just clean
+
+# git이 무시하는 파일 정리: .tmp/는 묻지 않고 지우고, 규칙(.clean-rules)에 없는 것은 묻는다
+# 먼저 보기만: just clean --dry-run
+clean *args:
+    python3 template/scripts/clean.py "$@"
 
 # AIND-Bot 비공개 키를 aind 비밀 AIND_BOT_PRIVATE_KEY에 넣고 키 파일을 지운다
 # 키 파일 확인 → 비밀 넣기 성공 → 그다음에만 삭제. 경로가 틀리면 지우기 전에 멈춘다.

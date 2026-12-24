@@ -46,6 +46,7 @@ COMMON_FILES = {
     "justfile",
     "renovate.json",
     "scripts/github-settings.sh",
+    "scripts/clean.py",
     "docs/guides/commit.md",
     "docs/guides/readme.md",
     ".github/ruleset.json",
@@ -197,6 +198,14 @@ def test_issue_forms_ask_where_work_goes(repo: tuple[Path, dict]) -> None:
     assert "aind 템플릿 이슈로 올린다" in agents
 
 
+def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
+    """폴더는 git 추적과 .tmp/ 두 종류다. private/는 무시하지 않는다(ADR-0002)."""
+    path, _ = repo
+    lines = (path / ".gitignore").read_text("utf-8").splitlines()
+    assert ".tmp/" in lines
+    assert "private/" not in lines
+
+
 def test_license_matches_kind(repo: tuple[Path, dict]) -> None:
     path, answers = repo
     first = (path / "LICENSE").read_text(encoding="utf-8").splitlines()[0]
@@ -319,6 +328,89 @@ def test_justfile_can_run_renovate_now(repo: tuple[Path, dict]) -> None:
     justfile = (path / "justfile").read_text(encoding="utf-8")
     assert "\nrenovate:" in justfile
     assert "gh workflow run renovate.yml" in justfile
+
+
+def clean_repo(tmp_path: Path) -> Path:
+    """just clean 시험용 저장소. 무시된 파일 여러 종류와 커밋 전 작업 파일을 둔다."""
+    path = render(tmp_path / "repo", {"kind": "code", "languages": ["python"]})
+    with (path / ".gitignore").open("a", encoding="utf-8") as f:
+        f.write("*.bak\n")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    for rel in (
+        ".tmp/handoff/note.md",
+        "src/__pycache__/a.pyc",
+        ".venv/bin/python",
+        ".env",
+        "notes.bak",
+        "draft.md",
+    ):
+        (path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (path / rel).write_text("x\n", "utf-8")
+    return path
+
+
+def run_clean(path: Path, *args: str, answers: str | None = None) -> str:
+    """just clean을 돌린다. answers가 있으면 미정 항목 질문에 그 답을 넣는다."""
+    env = {**os.environ, "AIND_CLEAN_ASK": "1" if answers is not None else "0"}
+    result = subprocess.run(
+        ["just", "clean", *args],
+        cwd=path,
+        env=env,
+        input=answers or "",
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return result.stdout
+
+
+def test_clean_follows_rules_and_keeps_work(tmp_path: Path) -> None:
+    """.tmp/와 지울 것은 지우고, 둘 것·미정·커밋 전 작업 파일은 남긴다."""
+    path = clean_repo(tmp_path)
+    preview = run_clean(path, "--dry-run")
+    assert "지울 것: .tmp/" in preview
+    assert (path / ".tmp/handoff/note.md").exists(), "--dry-run이 지웠다"
+    out = run_clean(path)
+    assert not (path / ".tmp").exists()
+    assert not (path / "src/__pycache__").exists()
+    for rel in (".venv/bin/python", ".env", "draft.md", "notes.bak"):
+        assert (path / rel).exists(), f"{rel}을 지웠다"
+    assert "미정(규칙에 없어 지우지 않음):" in out
+    assert "notes.bak" in out
+    assert not (path / ".clean-rules").exists()
+
+
+@pytest.mark.parametrize(
+    ("answer", "kept", "section"),
+    [("1", False, None), ("2", False, "[지울 것]"), ("3", True, "[둘 것]")],
+)
+def test_clean_records_answer_for_undecided(
+    tmp_path: Path, answer: str, kept: bool, section: str | None
+) -> None:
+    """미정 항목의 처분을 묻고, 추가한 답은 규칙 파일에 남아 다음에 묻지 않는다."""
+    path = clean_repo(tmp_path)
+    run_clean(path, answers=f"{answer}\n")
+    assert (path / "notes.bak").exists() == kept
+    rules = path / ".clean-rules"
+    if section is None:
+        assert not rules.exists()
+        return
+    lines = rules.read_text("utf-8").splitlines()
+    assert lines.index("notes.bak") > lines.index(section)
+    (path / "notes.bak").write_text("x\n", "utf-8")
+    again = run_clean(path, answers="")
+    assert "미정" not in again
+    assert (path / "notes.bak").exists() == (section == "[둘 것]")
+
+
+def test_sync_ends_with_clean(repo: tuple[Path, dict]) -> None:
+    """just sync가 끝에서 just clean을 부른다."""
+    path, _ = repo
+    justfile = (path / "justfile").read_text(encoding="utf-8")
+    sync = justfile.split("\nsync:")[1].split("\n\n")[0]
+    assert sync.rstrip().endswith("just clean")
+    assert "git clean" not in justfile
 
 
 def test_project_just_recipes_survive_update(tmp_path: Path) -> None:
