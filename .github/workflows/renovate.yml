@@ -1,12 +1,16 @@
 name: renovate
 # Renovate를 Mend 앱 대신 여기서 직접 돌린다. 큐를 기다리지 않는다.
-# 이벤트(aind 릴리스 직후, 수동 실행)가 주 경로이고, 매일 아침 정기 실행이 주간 일정과 놓친 것을 맡는다.
+# 이벤트(aind 릴리스 직후, 수동 실행, aind 대시보드 이슈 편집)가 주 경로이고, 매일 아침 정기 실행이 놓친 것을 맡는다.
+# 의존성 일정(schedule)은 두지 않는다. 감지되면 바로 PR이 열린다. 살아 있는지는 renovate-heartbeat.yml이 본다.
 # 대상은 AIND-Bot App이 설치된 저장소 전부다(aind 자신 포함).
 on:
   release:
     types: [published]
+  # 대시보드 체크박스를 누르면 이슈가 편집된다. Renovate 자신의 편집은 아래 if가 거른다.
+  issues:
+    types: [edited]
   schedule:
-    - cron: "0 22 * * *" # 매일 07:00 KST. 월요일엔 주간 의존성 갱신 일정에 들어간다
+    - cron: "0 22 * * *" # 매일 07:00 KST
   workflow_dispatch:
     inputs:
       repo:
@@ -20,6 +24,9 @@ concurrency:
   cancel-in-progress: false
 jobs:
   renovate:
+    if: >-
+      github.event_name != 'issues' ||
+      (github.event.issue.title == 'Dependency Dashboard' && github.event.sender.type != 'Bot')
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -35,7 +42,7 @@ jobs:
           token: ${{ steps.app.outputs.token }}
         env:
           RENOVATE_AUTODISCOVER: "true"
-          RENOVATE_AUTODISCOVER_FILTER: ${{ inputs.repo || '*/*' }}
+          RENOVATE_AUTODISCOVER_FILTER: ${{ inputs.repo || (github.event_name == 'issues' && github.repository) || '*/*' }}
           RENOVATE_ONBOARDING: "false"
           RENOVATE_REQUIRE_CONFIG: "required"
           RENOVATE_PLATFORM_COMMIT: "enabled"

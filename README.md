@@ -50,15 +50,17 @@ bash scripts/github-settings.sh
 
 ### 템플릿 갱신 받기
 
-Renovate가 갱신 PR을 연다. aind 갱신 PR은 주간 일정(월요일 오전)을 기다리지 않고, 필수 검사를 통과하면 자동으로 병합된다. 템플릿 충돌로 `.rej` 파일이 남으면 CI가 막는다. 릴리스하면 바로 Renovate가 돈다(아래 "Renovate 실행"). 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
+Renovate가 갱신 PR을 연다. 일정을 두지 않아 감지되면 바로 열리고, 필수 검사를 통과하면 자동으로 병합된다. 외부 의존성은 공개 3일 뒤에 받고(`minimumReleaseAge`), 주 버전이 아닌 갱신은 PR 하나로 묶는다. aind 템플릿 갱신과 우리 액션(CleverAIFox)은 기다리지 않고, 템플릿 갱신은 묶지 않는다. 템플릿 충돌로 `.rej` 파일이 남으면 CI가 막는다. 릴리스하면 바로 Renovate가 돈다(아래 "Renovate 실행"). 손으로 받으려면 저장소에서 `uvx copier update`를 실행한다. 갱신으로 `.github/ruleset.json`이 바뀌었으면 병합 뒤 `bash scripts/github-settings.sh`를 다시 돌린다.
 
 ### Renovate 실행
 
 Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약 4시간 주기) 릴리스 뒤 몇 분씩 기다린다. 그래서 `.github/workflows/renovate.yml`이 Renovate를 GitHub Actions에서 직접 돌린다.
 
 - **이벤트:** 릴리스가 공개되면 바로. 보통 몇 분 안에 하위 저장소에 갱신 PR이 열리고 필수 검사 뒤 자동 병합된다.
-- **수동:** 대시보드 체크박스를 눌렀거나 지금 돌리고 싶으면 `just renovate`(하위 저장소에서 실행하면 그 저장소만, aind에서는 `just renovate owner/name` 또는 전부).
-- **정기:** 매일 07:00(KST). 월요일에는 외부 의존성 주간 갱신(`before 9am on monday`)도 이때 들어간다.
+- **대시보드:** aind의 Dependency Dashboard 체크박스를 누르면(사람의 이슈 편집) aind만 바로 돈다. Renovate 자신의 편집은 거른다.
+- **수동:** 하위 저장소의 대시보드 체크박스를 눌렀거나 지금 돌리고 싶으면 `just renovate`(하위 저장소에서 실행하면 그 저장소만, aind에서는 `just renovate owner/name` 또는 전부).
+- **정기:** 매일 07:00(KST). 놓친 것을 받는다.
+- **하트비트:** `renovate-heartbeat.yml`이 6시간마다 마지막 성공 실행을 본다. 36시간을 넘었거나 renovate 워크플로가 꺼져 있으면(공개 저장소 60일 비활성 포함) 실패해 알림이 간다.
 
 대상은 GitHub App이 설치된 저장소 전부이고(aind 자신 포함), `renovate.json`이 없는 저장소는 건너뛴다. 커밋은 GitHub API로 만들어 App 이름으로 서명된다.
 
