@@ -22,6 +22,8 @@ Renovate는 Mend 앱이 아니라 이 저장소의 `renovate` 워크플로가 �
 
 ### 새 저장소 만들기
 
+aind 저장소에서 `just new <이름> <폴더>`가 아래 단계를 한 번에 한다: 생성, 첫 커밋과 GitHub 저장소(공개), `just setup`, 설정 스크립트, AIND-Bot에 저장소 추가(화면에서 한 번 누름), Renovate 첫 실행, Renovate가 새 저장소를 봤는지(대시보드 이슈) 확인. 예: `just new maat ~/dev/maat`. 손으로 할 때는 아래와 같다.
+
 템플릿 주소는 `gh:` 줄임 주소가 아니라 전체 https 주소로 적는다. 생성 시 주소가 `.copier-answers.yml`에 기록되는데, Renovate는 줄임 주소로는 새 버전 태그를 찾지 못한다.
 
 ```sh

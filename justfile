@@ -83,6 +83,62 @@ milestone version desc="":
         gh api -X POST 'repos/{owner}/{repo}/milestones' -f title="$1" -f description="$2" --jq '"마일스톤 \(.title) 을 만들었습니다: \(.html_url)"'
     fi
 
+# 새 저장소 웜스타트: 생성 → 첫 커밋·GitHub 저장소 → setup → 설정(룰셋·라벨) → AIND-Bot 추가 → Renovate 첫 실행과 대상 확인
+# 빈 폴더(또는 없는 폴더)에서 한 번에 끝난다. 뒤에 copier 인자를 더할 수 있다. 비밀값 주입은 0.8.0(#34)에서 더한다.
+# 예: just new maat2 ~/dev/maat2
+# 예: just new notes ~/dev/notes --data kind=knowledge
+new name dir *copier_args:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    name="$1"; dir="$2"; shift 2
+    if [[ -e "$dir" && -n "$(ls -A "$dir")" ]]; then
+        echo "폴더가 비어 있지 않습니다: $dir"
+        exit 1
+    fi
+    owner=$(gh api user --jq .login)
+    repo="$owner/$name"
+    if gh repo view "$repo" >/dev/null 2>&1; then
+        echo "GitHub에 이미 $repo 가 있습니다."
+        exit 1
+    fi
+    # 줄임 주소(gh:)로 만들면 Renovate가 새 버전 태그를 찾지 못한다(README).
+    src="${AIND_TEMPLATE:-https://github.com/CleverAIFox/aind.git}"
+    echo "1/6 템플릿으로 생성: $src → $dir"
+    uvx copier copy "$src" "$dir" --data project_name="$name" --data owner="$owner" "$@"
+    cd "$dir"
+    echo "2/6 첫 커밋과 GitHub 저장소($repo, 공개)"
+    git init -q -b main
+    git add -A
+    git commit -q -m "chore: aind 템플릿으로 생성"
+    gh repo create "$repo" --public --source . --push
+    echo "3/6 just setup"
+    just setup
+    echo "4/6 GitHub 설정(병합 방식, 보안, 라벨, 룰셋)"
+    bash scripts/github-settings.sh
+    echo "5/6 AIND-Bot: 열린 화면에서 이 저장소($repo)를 추가하세요."
+    read -r -p "추가했으면 엔터: " _
+    echo "6/6 Renovate 첫 실행"
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    gh workflow run renovate.yml -R CleverAIFox/aind -f repo="$repo"
+    run=""
+    for _ in $(seq 1 40); do
+        run=$(gh run list -R CleverAIFox/aind --workflow renovate.yml --event workflow_dispatch --limit 5 --json databaseId,createdAt --jq "[.[] | select(.createdAt >= \"$since\")][0].databaseId // empty")
+        [[ -n "$run" ]] && break
+        sleep 3
+    done
+    if [[ -z "$run" ]]; then
+        echo "Renovate 실행을 2분 안에 찾지 못했습니다. gh run list -R CleverAIFox/aind --workflow renovate.yml"
+        exit 1
+    fi
+    gh run watch "$run" -R CleverAIFox/aind --exit-status
+    # Renovate가 이 저장소를 대상으로 삼았으면 대시보드 이슈가 생긴다.
+    found=$(gh issue list -R "$repo" --search "Dependency Dashboard in:title" --json number --jq length)
+    if [[ "$found" == "0" ]]; then
+        echo "Renovate가 $repo 를 보지 못했습니다. AIND-Bot 설치 화면에서 저장소가 추가됐는지 확인하고 just renovate $repo"
+        exit 1
+    fi
+    echo "웜스타트 완료: $repo ($dir)"
+
 # 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제, just clean
 sync:
     #!/usr/bin/env bash
