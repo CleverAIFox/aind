@@ -137,18 +137,31 @@ def remove(entry: str) -> None:
 def classify(
     entries: list[str], delete: list[str], keep: list[str]
 ) -> tuple[list[str], list[str]]:
-    """(지울 항목, 미정 항목). 둘 것에 맞는 항목은 빠진다."""
+    """(지울 항목, 미정 항목). 둘 것에 맞는 항목은 빠진다.
+
+    폴더 안에 자체 ``.gitignore``(예: ruff의 ``*``)가 있으면 git이 폴더와 그 안의
+    항목을 함께 낸다. 지울 것이나 둘 것으로 이미 정한 폴더 아래의 항목은 그 폴더를
+    따르므로 건너뛴다. 미정인 폴더 아래의 항목은 따로 본다.
+    """
     to_delete: list[str] = []
     undecided: list[str] = []
-    for e in entries:
+    decided: list[str] = []
+    for e in sorted(entries):
+        if any(e != d and e.startswith(d) for d in decided):
+            continue
         if e == TMP_DIR or e.startswith(TMP_DIR):
             to_delete.append(e)
+            verdict = True
         elif any(matches(e, p) for p in keep):
-            continue
+            verdict = True
         elif any(matches(e, p) for p in delete):
             to_delete.append(e)
+            verdict = True
         else:
             undecided.append(e)
+            verdict = False
+        if verdict and e.endswith("/"):
+            decided.append(e)
     return to_delete, undecided
 
 
