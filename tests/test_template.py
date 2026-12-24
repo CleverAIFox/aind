@@ -253,6 +253,29 @@ def test_justfile_can_run_renovate_now(repo: tuple[Path, dict]) -> None:
     assert "gh workflow run renovate.yml" in justfile
 
 
+def test_project_just_recipes_survive_update(tmp_path: Path) -> None:
+    """project.just의 레시피는 justfile에 이어 붙고, 템플릿 갱신 뒤에도 남는다."""
+    data = {"project_name": "sample", "description": "시험용 저장소", "kind": "code"}
+    path = render(tmp_path / "repo", {"kind": "code"})
+    assert not (path / "project.just").exists()
+    own = "# 이 저장소만의 레시피\nhello:\n    echo hello\n"
+    (path / "project.just").write_text(own, encoding="utf-8")
+    run_copy(
+        str(ROOT),
+        path,
+        data=data,
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+        overwrite=True,
+    )
+    assert (path / "project.just").read_text("utf-8") == own
+    summary = subprocess.run(
+        ["just", "--summary"], cwd=path, check=True, capture_output=True, text=True
+    )
+    assert {"hello", "check", "ship"} <= set(summary.stdout.split())
+
+
 def test_ci_blocks_leftover_template_conflicts(repo: tuple[Path, dict]) -> None:
     """copier 충돌 파일(.rej)이 남은 채로는 CI가 통과하지 않는다."""
     path, _ = repo

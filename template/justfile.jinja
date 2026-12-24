@@ -90,3 +90,6 @@ sync:
     for b in $(git branch --format '%(refname:short) %(upstream:track)' | awk '$2 == "[gone]" {print $1}'); do
         git branch -D "$b"
     done
+
+# 이 저장소만의 레시피는 project.just에 쓴다. 프로젝트 소유라 템플릿 갱신이 덮어쓰지 않는다.
+import? 'project.just'
