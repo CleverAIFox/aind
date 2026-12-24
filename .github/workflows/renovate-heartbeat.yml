@@ -1,0 +1,36 @@
+name: renovate-heartbeat
+# Renovate가 살아 있는지 본다. 마지막 성공 실행이 36시간을 넘었거나 renovate 워크플로가 꺼져 있으면
+# 실패해서 GitHub 알림(메일)이 간다. 공개 저장소는 60일 동안 활동이 없으면 예약 워크플로가 꺼지는데,
+# 그때도 renovate 워크플로의 상태(disabled_inactivity)로 잡는다.
+on:
+  schedule:
+    - cron: "30 */6 * * *" # 6시간마다
+  workflow_dispatch:
+permissions:
+  actions: read
+jobs:
+  heartbeat:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: 마지막 성공 실행 확인
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          state=$(gh api "repos/$REPO/actions/workflows/renovate.yml" --jq .state)
+          if [[ "$state" != "active" ]]; then
+            echo "::error::renovate 워크플로가 꺼져 있습니다(state=$state). gh workflow enable renovate.yml -R $REPO"
+            exit 1
+          fi
+          last=$(gh run list -R "$REPO" --workflow renovate.yml --status success --limit 1 --json createdAt --jq '.[0].createdAt // empty')
+          if [[ -z "$last" ]]; then
+            echo "::error::renovate 성공 실행이 없습니다."
+            exit 1
+          fi
+          age=$(( ($(date +%s) - $(date -d "$last" +%s)) / 3600 ))
+          echo "마지막 성공 실행: $last (${age}시간 전)"
+          if (( age > 36 )); then
+            echo "::error::renovate 마지막 성공 실행이 36시간을 넘었습니다(${age}시간). gh run list -R $REPO --workflow renovate.yml"
+            exit 1
+          fi

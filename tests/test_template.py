@@ -309,17 +309,66 @@ def test_settings_register_renovate(repo: tuple[Path, dict]) -> None:
     assert "github.com/settings/installations" in script
 
 
-def test_template_updates_skip_schedule_and_automerge(repo: tuple[Path, dict]) -> None:
-    """aind 갱신 PR은 주간 일정을 기다리지 않고 필수 검사 통과 후 자동 병합된다."""
+def renovate_rules(config: dict) -> list[dict]:
+    """Renovate 설정의 packageRules."""
+    return config.get("packageRules", [])
+
+
+def test_renovate_opens_now_groups_and_automerges(repo: tuple[Path, dict]) -> None:
+    """일정 없이 바로 PR, 주 버전 아닌 갱신은 묶고, 필수 검사 통과 후 자동 병합한다."""
     path, _ = repo
     config = json.loads((path / "renovate.json").read_text(encoding="utf-8"))
-    assert config["schedule"] == ["before 9am on monday"]
-    rule = next(
-        r for r in config["packageRules"] if r.get("matchManagers") == ["copier"]
+    assert "schedule" not in config
+    assert all("schedule" not in r for r in renovate_rules(config))
+    assert config["automerge"] is True
+    assert config["automergeType"] == "pr"
+    assert config["automergeStrategy"] == "squash"
+    group = next(r for r in renovate_rules(config) if "groupName" in r)
+    assert "major" not in group["matchUpdateTypes"]
+    assert group["matchManagers"] == ["!copier"]
+
+
+def test_renovate_waits_three_days_except_ours(repo: tuple[Path, dict]) -> None:
+    """외부 의존성은 공개 3일 뒤에, 우리 템플릿·액션은 바로 받는다."""
+    path, _ = repo
+    config = json.loads((path / "renovate.json").read_text(encoding="utf-8"))
+    assert config["minimumReleaseAge"] == "3 days"
+    ours = next(
+        r
+        for r in renovate_rules(config)
+        if r.get("matchPackageNames") == ["CleverAIFox/**"]
     )
-    assert rule["schedule"] == ["at any time"]
-    assert rule["automerge"] is True
-    assert rule["automergeStrategy"] == "squash"
+    assert ours["minimumReleaseAge"] == "0 days"
+    copier = next(
+        r for r in renovate_rules(config) if r.get("matchManagers") == ["copier"]
+    )
+    assert copier["minimumReleaseAge"] == "0 days"
+    assert copier["prPriority"] == 10
+
+
+def test_aind_renovate_matches_template_except_copier() -> None:
+    """aind 자신의 Renovate 설정은 copier 규칙만 빼고 템플릿과 같다."""
+    own = json.loads((ROOT / "renovate.json").read_text("utf-8"))
+    tpl = json.loads((ROOT / "template/renovate.json").read_text("utf-8"))
+    tpl["packageRules"] = [
+        r for r in tpl["packageRules"] if r.get("matchManagers") != ["copier"]
+    ]
+    assert own == tpl
+
+
+def test_renovate_runs_on_dashboard_edit_and_has_heartbeat() -> None:
+    """사람의 대시보드 편집으로 돌고, 하트비트가 멈춘 실행과 꺼진 워크플로를 잡는다."""
+    wf_dir = ROOT / ".github/workflows"
+    wf = yaml.safe_load((wf_dir / "renovate.yml").read_text("utf-8"))
+    triggers = wf.get("on", wf.get(True))
+    assert triggers["issues"] == {"types": ["edited"]}
+    cond = wf["jobs"]["renovate"]["if"]
+    assert "Dependency Dashboard" in cond
+    assert "sender.type != 'Bot'" in cond
+    beat = (wf_dir / "renovate-heartbeat.yml").read_text("utf-8")
+    assert "age > 36" in beat
+    assert '"$state" != "active"' in beat
+    assert "schedule" in yaml.safe_load(beat).get(True, {})
 
 
 def test_justfile_can_run_renovate_now(repo: tuple[Path, dict]) -> None:

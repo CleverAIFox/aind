@@ -6,7 +6,35 @@
     ":enablePreCommit",
     ":semanticCommits"
   ],
-  "labels": ["dependencies"],
+  "labels": [
+    "dependencies"
+  ],
   "timezone": "Asia/Seoul",
-  "schedule": ["before 9am on monday"]
+  "minimumReleaseAge": "3 days",
+  "automerge": true,
+  "automergeType": "pr",
+  "automergeStrategy": "squash",
+  "packageRules": [
+    {
+      "description": "주 버전이 아닌 외부 의존성 갱신은 PR 하나로 묶는다. 필수 검사를 통과하면 자동 병합된다.",
+      "matchUpdateTypes": [
+        "minor",
+        "patch",
+        "digest",
+        "pin",
+        "pinDigest"
+      ],
+      "matchManagers": [
+        "!copier"
+      ],
+      "groupName": "의존성(주 버전 제외)"
+    },
+    {
+      "description": "우리 저장소(CleverAIFox)의 액션과 템플릿은 공개 뒤 기다리지 않는다.",
+      "matchPackageNames": [
+        "CleverAIFox/**"
+      ],
+      "minimumReleaseAge": "0 days"
+    }
+  ]
 }
