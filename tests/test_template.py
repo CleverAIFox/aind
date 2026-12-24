@@ -48,6 +48,7 @@ COMMON_FILES = {
     "scripts/github-settings.sh",
     "scripts/clean.py",
     "scripts/skills.py",
+    "scripts/pr_evidence.py",
     ".agents/skills/README.md",
     "docs/guides/commit.md",
     "docs/guides/readme.md",
@@ -476,13 +477,16 @@ SHIP_GH = """#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
   "pr view "*) echo "$GH_STATE" ;;
+  "pr create "*) cat "${@: -1}" >> "$GH_LOG" ;;
   "pr checks "*) [[ "$GH_FAILED" == "0" ]] && echo 0 || { echo 1; } ;;
 esac
 exit 0
 """
 
 
-def run_ship(tmp_path: Path, state: str, failed: str) -> tuple[Path, int, str, str]:
+def run_ship(
+    tmp_path: Path, state: str, failed: str, evidence: str = "CleverAIFox/vault#38"
+) -> tuple[Path, int, str, str]:
     """가짜 gh와 로컬 원격으로 just ship을 돌린다: (저장소, 종료 코드, 출력, gh 기록)"""
     path = render(tmp_path / "repo", {"kind": "code"})
     remote = tmp_path / "remote.git"
@@ -512,14 +516,15 @@ def run_ship(tmp_path: Path, state: str, failed: str) -> tuple[Path, int, str, s
         "GH_FAILED": failed,
     }
     result = subprocess.run(
-        ["just", "ship", "docs: 메모 추가"],
+        ["just", "ship", "docs: 메모 추가", evidence],
         cwd=path,
         env=env,
         input="y\n",
         capture_output=True,
         text=True,
     )
-    return path, result.returncode, result.stdout + result.stderr, log.read_text()
+    calls = log.read_text() if log.exists() else ""
+    return path, result.returncode, result.stdout + result.stderr, calls
 
 
 GIT_ENV = {
@@ -559,6 +564,70 @@ def test_ship_waits_for_merge_then_syncs(tmp_path: Path) -> None:
     assert "pr merge --auto --squash --delete-branch" in calls
     assert "병합됨." in out
     assert current_branch(path) == "main"
+
+
+def test_ship_puts_evidence_in_pr_body(tmp_path: Path) -> None:
+    """ship은 --fill 대신 근거 칸이 든 본문으로 PR을 연다."""
+    _, code, out, calls = run_ship(tmp_path, "MERGED", "0")
+    assert code == 0, out
+    assert "pr create --title docs: 메모 추가 --body-file" in calls
+    assert "--fill" not in calls
+    assert "## 근거\n\nCleverAIFox/vault#38" in calls
+
+
+@pytest.mark.parametrize("evidence", ["없음", "없음:", "  "])
+def test_ship_refuses_missing_evidence(tmp_path: Path, evidence: str) -> None:
+    """근거가 비었거나 "없음"만 적으면 커밋·PR 전에 멈춘다."""
+    path, code, out, calls = run_ship(tmp_path, "MERGED", "0", evidence)
+    assert code != 0
+    assert "pr create" not in calls
+    assert current_branch(path) == "main", out
+
+
+EVIDENCE_CASES = [
+    ("## 근거\n\nCleverAIFox/vault#38\n\n## 시험\n", True),
+    ("## 근거\n\n없음: 오타 수정\n", True),
+    ("## 근거\n\n없음 (문구만 바꿈)\n", True),
+    ("## 무엇\n\nx\n", False),
+    ("## 근거\n\n<!-- 출처 -->\n\n## 시험\nok\n", False),
+    ("## 근거\n\n없음\n", False),
+    ("## 근거\n\n없음:\n## 시험\n", False),
+]
+
+
+@pytest.mark.parametrize(("body", "ok"), EVIDENCE_CASES)
+def test_pr_evidence_rule(guarded: Path, body: str, ok: bool) -> None:
+    """근거 칸은 비어 있으면 안 되고, "없음"이면 이유가 있어야 한다."""
+    result = subprocess.run(
+        ["python3", str(guarded / "scripts/pr_evidence.py")],
+        input=body,
+        capture_output=True,
+        text=True,
+    )
+    assert (result.returncode == 0) == ok, result.stderr
+
+
+def test_ci_checks_pr_evidence_in_pr_title_job(repo: tuple[Path, dict]) -> None:
+    """근거 검사는 새 필수 검사가 아니라 pr-title 작업 안에 있고, 봇 PR은 건너뛴다."""
+    path, _ = repo
+    ci = yaml.safe_load((path / ".github/workflows/ci.yml").read_text("utf-8"))
+    steps = ci["jobs"]["pr-title"]["steps"]
+    step = next(s for s in steps if "pr_evidence.py" in s.get("run", ""))
+    assert step["if"] == "github.event.pull_request.user.type != 'Bot'"
+    assert step["env"]["BODY"] == "${{ github.event.pull_request.body }}"
+    ruleset = json.loads((path / ".github/ruleset.json").read_text("utf-8"))
+    rule = next(r for r in ruleset["rules"] if r["type"] == "required_status_checks")
+    contexts = {c["context"] for c in rule["parameters"]["required_status_checks"]}
+    assert "pr-evidence" not in contexts
+    template = (path / ".github/PULL_REQUEST_TEMPLATE.md").read_text("utf-8")
+    assert "## 근거" in template
+
+
+def test_aind_ci_checks_pr_evidence() -> None:
+    """aind 자신의 CI도 템플릿 스크립트로 근거 칸을 본다."""
+    ci = yaml.safe_load((ROOT / ".github/workflows/ci.yml").read_text("utf-8"))
+    runs = [s.get("run", "") for s in ci["jobs"]["pr-title"]["steps"]]
+    assert any("template/scripts/pr_evidence.py" in r for r in runs)
 
 
 def test_ship_stops_on_failed_checks(tmp_path: Path) -> None:
