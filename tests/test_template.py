@@ -182,6 +182,21 @@ def test_ruleset_has_no_bypass(repo: tuple[Path, dict]) -> None:
     assert '"0 never"' in script
 
 
+def test_issue_forms_ask_where_work_goes(repo: tuple[Path, dict]) -> None:
+    """task·feature 양식에 근거 / 템플릿 변경 / 프로젝트 할 일 칸이 필수로 있다."""
+    path, answers = repo
+    forms = ["task.yml"] + (["feature.yml"] if answers["kind"] == "code" else [])
+    for name in forms:
+        doc = yaml.safe_load((path / ".github/ISSUE_TEMPLATE" / name).read_text())
+        fields = {f["id"]: f for f in doc["body"] if "id" in f}
+        for key in ("evidence", "template-change", "project-todo"):
+            assert fields[key]["validations"]["required"] is True, (name, key)
+        assert "depends" in fields
+    agents = (path / "AGENTS.md").read_text("utf-8")
+    assert "vault에 자료 노트 이슈를 만든다" in agents
+    assert "aind 템플릿 이슈로 올린다" in agents
+
+
 def test_license_matches_kind(repo: tuple[Path, dict]) -> None:
     path, answers = repo
     first = (path / "LICENSE").read_text(encoding="utf-8").splitlines()[0]

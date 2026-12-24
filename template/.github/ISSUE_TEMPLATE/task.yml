@@ -19,4 +19,25 @@ body:
     id: evidence
     attributes:
       label: 근거
-      description: 관련 문서, 커밋, 링크
+      description: 외부 근거(논문·공식 문서·빅테크 사례)는 vault 이슈·자료 노트 링크로 적는다. 없으면 "없음"
+    validations:
+      required: true
+  - type: textarea
+    id: template-change
+    attributes:
+      label: 템플릿 변경
+      description: 두 곳 이상에서 쓰일 규칙·절차라 aind 템플릿에서 바꿀 것. 없으면 "없음"
+    validations:
+      required: true
+  - type: input
+    id: project-todo
+    attributes:
+      label: 템플릿 밖에서 프로젝트가 따로 할 일
+      description: 없음 / 저장소 이름과 할 일
+    validations:
+      required: true
+  - type: input
+    id: depends
+    attributes:
+      label: 선행
+      description: '먼저 끝나야 하는 이슈. "#번호"로 적는다. 없으면 "없음"'
