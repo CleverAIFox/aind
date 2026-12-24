@@ -55,7 +55,6 @@ COMMON_FILES = {
     ".github/workflows/ci.yml",
     ".claude/settings.json",
     ".claude/hooks/guard.py",
-    ".claude/human-only.txt",
 }
 
 CODE_FILES = {
@@ -323,6 +322,9 @@ def test_justfile_can_make_milestone(repo: tuple[Path, dict]) -> None:
 FORBIDDEN_AGENT_FILES = [
     "CLAUDE.md",
     "docs/CLAUDE.md",
+    ".claude/CLAUDE.md",
+    "CLAUDE.local.md",
+    "services/api/CLAUDE.local.md",
     ".hermes.md",
     "HERMES.md",
     "AGENTS.override.md",
@@ -399,7 +401,10 @@ BLOCKED_BASH = [
     "UPDATE_SNAPSHOTS=1 pnpm test",
     "pnpm vitest --update-snapshots",
     "gh pr review 3 --approve",
+    "pytest --update-snapshot",
+    "jest --snapshot-update",
     "touch CLAUDE.md",
+    "touch CLAUDE.local.md",
     "echo rule > docs/CLAUDE.md",
     "cp AGENTS.md HERMES.md",
     "git mv NOTES.md .cursorrules",
@@ -462,6 +467,8 @@ def test_claude_guard_allows_command(guarded: Path, command: str) -> None:
     ("tool", "field", "file", "blocked"),
     [
         ("Write", "file_path", "/w/repo/CLAUDE.md", True),
+        ("Write", "file_path", "/w/repo/.claude/CLAUDE.md", True),
+        ("Write", "file_path", "/w/repo/CLAUDE.local.md", True),
         ("Edit", "file_path", "/w/repo/services/api/AGENTS.override.md", True),
         ("Write", "file_path", "/w/repo/.kiro/steering/product.md", True),
         ("NotebookEdit", "notebook_path", "/w/repo/CLAUDE.md", True),
@@ -478,65 +485,13 @@ def test_claude_guard_file_writes(
     assert result.returncode == (2 if blocked else 0)
 
 
-FIRE_LANE_HUMAN_ONLY = (
-    "golden.py lock\nbaseline.py freeze\ndocseal stamp\nmutate.py --write --stale\n"
-)
-
-
-@pytest.mark.parametrize(
-    ("command", "blocked"),
-    [
-        ("uv run python tools/golden.py lock", True),
-        ("python tools/baseline.py freeze v1 --note x", True),
-        ("uv run tools/docseal.py stamp", True),
-        ("docseal stamp", True),
-        ("python tools/mutate.py --stale --write", True),
-        ("cd tools && python golden.py lock", True),
-        ("uv run python tools/golden.py check", False),
-        ("python tools/docseal.py check", False),
-        ("python tools/mutate.py --write", False),
-        ('git commit -m "golden.py lock 은 사람만"', False),
-    ],
-)
-def test_claude_guard_blocks_project_human_only_commands(
-    tmp_path: Path, command: str, blocked: bool
-) -> None:
-    """프로젝트가 .claude/human-only.txt에 적은 명령은 막는다(fire-lane의 재잠금 넷)."""
-    path = render(tmp_path / "repo", {"kind": "code"})
-    (path / ".claude/human-only.txt").write_text(FIRE_LANE_HUMAN_ONLY, "utf-8")
-    result = run_claude_guard(
-        path, {"tool_name": "Bash", "tool_input": {"command": command}}
-    )
-    assert result.returncode == (2 if blocked else 0), result.stderr
-
-
-def test_human_only_default_has_no_rules_and_survives_update(tmp_path: Path) -> None:
-    """기본 목록은 주석뿐이고, 템플릿 갱신은 프로젝트가 적은 목록을 덮지 않는다."""
-    data = {"project_name": "sample", "description": "시험용 저장소", "kind": "code"}
-    path = render(tmp_path / "repo", {"kind": "code"})
-    listing = path / ".claude/human-only.txt"
-    lines = listing.read_text("utf-8").splitlines()
-    assert all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines)
-    listing.write_text(FIRE_LANE_HUMAN_ONLY, "utf-8")
-    run_copy(
-        str(ROOT),
-        path,
-        data=data,
-        defaults=True,
-        vcs_ref="HEAD",
-        quiet=True,
-        overwrite=True,
-    )
-    assert listing.read_text("utf-8") == FIRE_LANE_HUMAN_ONLY
-
-
 def test_claude_settings_wire_the_guard(repo: tuple[Path, dict]) -> None:
     """설정이 deny 목록과 PreToolUse 훅으로 guard.py를 건다."""
     path, _ = repo
     settings = json.loads((path / ".claude/settings.json").read_text("utf-8"))
     deny = settings["permissions"]["deny"]
     assert "Edit(**/CLAUDE.md)" in deny
-    assert any("--no-verify" in rule for rule in deny)
+    assert "Edit(**/CLAUDE.local.md)" in deny
     (entry,) = settings["hooks"]["PreToolUse"]
     for tool in ("Bash", "Write", "Edit", "NotebookEdit"):
         assert re.fullmatch(entry["matcher"], tool)
@@ -544,6 +499,120 @@ def test_claude_settings_wire_the_guard(repo: tuple[Path, dict]) -> None:
     assert hook["type"] == "command"
     assert ".claude/hooks/guard.py" in hook["command"]
     assert os.access(path / ".claude/hooks/guard.py", os.X_OK)
+
+
+# deny 목록에서 뺀 넓은 패턴과, 대신 guard.py가 막아야 하는 명령
+DROPPED_DENY = {
+    "Bash(* --no-verify*)": 'git commit --no-verify -m "x"',
+    "Bash(* core.hooksPath*)": "git -c core.hooksPath=/dev/null commit -m x",
+    "Bash(* --signoff*)": 'git commit --signoff -m "x"',
+    "Bash(* --update-golden*)": "pytest --update-golden",
+    "Bash(* --update-snapshot*)": "pnpm vitest --update-snapshots",
+    "Bash(* --snapshot-update*)": "jest --snapshot-update",
+}
+
+
+def test_deny_has_no_wildcard_first_bash_rule(repo: tuple[Path, dict]) -> None:
+    """*로 시작하는 Bash 규칙은 커밋 메시지의 낱말까지 막으므로 deny에 두지 않는다."""
+    path, _ = repo
+    settings = json.loads((path / ".claude/settings.json").read_text("utf-8"))
+    deny = settings["permissions"]["deny"]
+    assert [r for r in deny if r.startswith("Bash(*")] == []
+
+
+@pytest.mark.parametrize(("rule", "command"), DROPPED_DENY.items())
+def test_guard_covers_dropped_deny_rules(
+    guarded: Path, rule: str, command: str
+) -> None:
+    """deny에서 뺀 패턴의 명령은 guard.py가 막고, 그 낱말만 적은 메시지는 통과."""
+    blocked = run_claude_guard(
+        guarded, {"tool_name": "Bash", "tool_input": {"command": command}}
+    )
+    assert blocked.returncode == 2, f"{rule}을 뺀 뒤 막지 않음: {command}"
+    word = rule.removeprefix("Bash(* ").removesuffix("*)")
+    message = f'git commit -m "docs: {word} 금지 규칙 설명"'
+    allowed = run_claude_guard(
+        guarded, {"tool_name": "Bash", "tool_input": {"command": message}}
+    )
+    assert allowed.returncode == 0, allowed.stderr
+
+
+def test_deny_edit_rules_cover_nested_claude_md(tmp_path: Path, guarded: Path) -> None:
+    """deny의 Edit 규칙(gitignore 문법)이 .claude/CLAUDE.md 등에도 맞는다."""
+    settings = json.loads((guarded / ".claude/settings.json").read_text("utf-8"))
+    patterns = [
+        r.removeprefix("Edit(").removesuffix(")")
+        for r in settings["permissions"]["deny"]
+        if r.startswith("Edit(")
+    ]
+    subprocess.run(["git", "init", "-q"], cwd=tmp_path, check=True)
+    (tmp_path / ".gitignore").write_text("\n".join(patterns) + "\n", "utf-8")
+    for rel in (".claude/CLAUDE.md", "CLAUDE.local.md", "a/b/CLAUDE.local.md"):
+        hit = subprocess.run(
+            ["git", "check-ignore", "-q", "--no-index", rel], cwd=tmp_path
+        )
+        assert hit.returncode == 0, f"deny가 {rel}에 맞지 않음"
+
+
+def test_guard_scan_finds_untracked_files(guarded: Path, tmp_path: Path) -> None:
+    """작업 트리 검사는 무시된 파일도 찾고, 의존성 폴더는 건너뛴다."""
+    guard = str(guarded / ".claude/hooks/guard.py")
+    (tmp_path / "node_modules/pkg").mkdir(parents=True)
+    (tmp_path / "node_modules/pkg/CLAUDE.md").write_text("x\n", "utf-8")
+    (tmp_path / "AGENTS.md").write_text("x\n", "utf-8")
+    clean = subprocess.run(
+        ["python3", guard, "--scan", str(tmp_path)], capture_output=True, text=True
+    )
+    assert clean.returncode == 0, clean.stderr
+    (tmp_path / ".claude").mkdir()
+    (tmp_path / ".claude/CLAUDE.md").write_text("x\n", "utf-8")
+    found = subprocess.run(
+        ["python3", guard, "--scan", str(tmp_path)], capture_output=True, text=True
+    )
+    assert found.returncode == 1
+    assert ".claude/CLAUDE.md" in found.stderr
+
+
+@pytest.mark.slow
+def test_just_check_fails_on_ignored_claude_local(tmp_path: Path) -> None:
+    """무시된 CLAUDE.local.md가 있으면 just check가 실패하고, 지우면 통과한다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    env = {**os.environ, "SKIP": "no-commit-to-branch"}
+    with (path / ".gitignore").open("a", encoding="utf-8") as f:
+        f.write("CLAUDE.local.md\n")
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    local = path / "CLAUDE.local.md"
+    local.write_text("개인 지침\n", "utf-8")
+    failed = subprocess.run(
+        ["just", "check"], cwd=path, env=env, capture_output=True, text=True
+    )
+    assert failed.returncode != 0
+    assert "CLAUDE.local.md" in failed.stderr
+    local.unlink()
+    passed = subprocess.run(
+        ["just", "check"], cwd=path, env=env, capture_output=True, text=True
+    )
+    assert passed.returncode == 0, passed.stdout + passed.stderr
+
+
+def test_aind_uses_template_guard() -> None:
+    """aind 자신도 템플릿의 가드를 쓴다. 훅 정규식과 deny 목록은 템플릿과 같다."""
+    own = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text("utf-8"))
+    tpl = (ROOT / "template/.pre-commit-config.yaml.jinja").read_text("utf-8")
+    hook = next(
+        h
+        for r in own["repos"]
+        for h in r["hooks"]
+        if h["id"] == "forbidden-agent-files"
+    )
+    assert f"files: {hook['files']}" in tpl
+    settings = json.loads((ROOT / ".claude/settings.json").read_text("utf-8"))
+    template = json.loads((ROOT / "template/.claude/settings.json").read_text("utf-8"))
+    assert settings["permissions"] == template["permissions"]
+    (entry,) = settings["hooks"]["PreToolUse"]
+    assert "template/.claude/hooks/guard.py" in entry["hooks"][0]["command"]
+    assert "guard.py --scan ." in (ROOT / "justfile").read_text("utf-8")
 
 
 @pytest.mark.parametrize("lang", ["python", "java", "node"])
