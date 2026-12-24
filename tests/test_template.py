@@ -942,6 +942,94 @@ def test_just_check_fails_on_ignored_claude_local(tmp_path: Path) -> None:
     assert passed.returncode == 0, passed.stdout + passed.stderr
 
 
+NEW_GH = """#!/usr/bin/env bash
+echo "$*" >> "$GH_LOG"
+case "$*" in
+  "api user --jq .login") echo tester ;;
+  "repo view tester/"*) exit 1 ;;
+  "run list "*) echo 42 ;;
+  "issue list "*) echo "$GH_DASHBOARDS" ;;
+  *"rulesets --jq"*) echo 7 ;;
+  *"rulesets/7 --jq"*) echo "0 never" ;;
+  "repo view --json isPrivate --jq .isPrivate") echo false ;;
+esac
+exit 0
+"""
+
+
+def run_new(tmp_path: Path, dashboards: str) -> tuple[int, str, str, Path]:
+    """가짜 gh로 just new를 돌린다. 템플릿은 이 저장소의 HEAD."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    (bin_dir / "gh").write_text(NEW_GH, "utf-8")
+    (bin_dir / "gh").chmod(0o755)
+    log = tmp_path / "gh.log"
+    dst = tmp_path / "fresh"
+    env = {
+        **os.environ,
+        **GIT_ENV,
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "GH_LOG": str(log),
+        "GH_DASHBOARDS": dashboards,
+        "AIND_TEMPLATE": str(ROOT),
+    }
+    result = subprocess.run(
+        [
+            "just",
+            "new",
+            "fresh",
+            str(dst),
+            "--defaults",
+            "--vcs-ref",
+            "HEAD",
+            "--data",
+            "description=시험",
+        ],
+        cwd=ROOT,
+        env=env,
+        input="\n",
+        capture_output=True,
+        text=True,
+    )
+    return result.returncode, result.stdout + result.stderr, log.read_text(), dst
+
+
+@pytest.mark.slow
+def test_warmstart_runs_every_step(tmp_path: Path) -> None:
+    """just new가 생성부터 Renovate 대상 확인까지 한 번에 이어 간다."""
+    code, out, calls, dst = run_new(tmp_path, "1")
+    assert code == 0, out
+    assert (dst / ".copier-answers.yml").is_file()
+    assert "repo create tester/fresh --public --source . --push" in calls
+    assert "workflow run renovate.yml -R CleverAIFox/aind -f repo=tester/fresh" in calls
+    assert "run watch 42 -R CleverAIFox/aind --exit-status" in calls
+    assert "웜스타트 완료: tester/fresh" in out
+    hooks = dst / ".git/hooks/pre-commit"
+    assert hooks.is_file(), "just setup이 훅을 설치하지 않았다"
+
+
+@pytest.mark.slow
+def test_warmstart_fails_when_renovate_misses_repo(tmp_path: Path) -> None:
+    """Renovate가 새 저장소를 보지 못하면(대시보드 없음) 실패하고 이유를 알린다."""
+    code, out, _, _ = run_new(tmp_path, "0")
+    assert code == 1
+    assert "Renovate가 tester/fresh 를 보지 못했습니다" in out
+
+
+def test_warmstart_refuses_non_empty_dir(tmp_path: Path) -> None:
+    """비어 있지 않은 폴더에는 만들지 않는다."""
+    (tmp_path / "busy").mkdir()
+    (tmp_path / "busy/file").write_text("x\n", "utf-8")
+    result = subprocess.run(
+        ["just", "new", "busy", str(tmp_path / "busy")],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode == 1
+    assert "폴더가 비어 있지 않습니다" in result.stdout
+
+
 def test_aind_uses_template_guard() -> None:
     """aind 자신도 템플릿의 가드를 쓴다. 훅 정규식과 deny 목록은 템플릿과 같다."""
     own = yaml.safe_load((ROOT / ".pre-commit-config.yaml").read_text("utf-8"))
