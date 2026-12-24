@@ -172,6 +172,17 @@ def test_ruleset_matches_pr_jobs(repo: tuple[Path, dict]) -> None:
     assert required == pr_jobs(path)
 
 
+def test_ruleset_has_no_bypass(repo: tuple[Path, dict]) -> None:
+    """관리자도 필수 검사를 우회하지 못하고, 설정 스크립트가 적용 뒤 이를 확인한다."""
+    path, _ = repo
+    ruleset = json.loads((path / ".github/ruleset.json").read_text(encoding="utf-8"))
+    assert ruleset["bypass_actors"] == []
+    assert ruleset["enforcement"] == "active"
+    script = (path / "scripts/github-settings.sh").read_text(encoding="utf-8")
+    assert "current_user_can_bypass" in script
+    assert '"0 never"' in script
+
+
 def test_license_matches_kind(repo: tuple[Path, dict]) -> None:
     path, answers = repo
     first = (path / "LICENSE").read_text(encoding="utf-8").splitlines()[0]

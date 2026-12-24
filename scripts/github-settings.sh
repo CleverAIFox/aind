@@ -46,6 +46,14 @@ id=$(gh api 'repos/{owner}/{repo}/rulesets' --jq '.[] | select(.name=="main") | 
 if [[ -n "$id" ]]; then
   gh api -X PUT "repos/{owner}/{repo}/rulesets/$id" --input .github/ruleset.json >/dev/null
 else
-  gh api -X POST 'repos/{owner}/{repo}/rulesets' --input .github/ruleset.json >/dev/null
+  id=$(gh api -X POST 'repos/{owner}/{repo}/rulesets' --input .github/ruleset.json --jq .id)
 fi
+
+# 확인: 필수 검사를 관리자도 우회하지 못한다(우회 목록이 비었고, 지금 사용자도 우회할 수 없음)
+bypass=$(gh api "repos/{owner}/{repo}/rulesets/$id" --jq '"\(.bypass_actors | length) \(.current_user_can_bypass)"')
+if [[ "$bypass" != "0 never" ]]; then
+  echo "룰셋 확인 실패: 우회할 수 있는 사람이 있습니다(우회 목록 수, 지금 사용자: $bypass)."
+  exit 1
+fi
+echo "룰셋 확인: 관리자도 필수 검사를 우회할 수 없음"
 echo "설정 완료"
