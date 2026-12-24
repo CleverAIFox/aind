@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-24
 decision-makers: CleverAIFox
 ---
@@ -31,11 +31,12 @@ decision-makers: CleverAIFox
 - 그 밖의 무시된 파일은 지울 것 / 둘 것으로 가른다. 기본 목록은 템플릿 소유 `scripts/clean.py`에, 프로젝트가 더한 목록은 프로젝트 소유 `.clean-rules`에 있다. 둘 다에 맞으면 둔다.
 - 어느 쪽에도 없으면 미정이다. 지우지 않고 바로 보여 주고, 터미널이면 처분(이번만 삭제 / 지울 것에 추가 / 둘 것에 추가)을 묻는다. 추가한 답은 `.clean-rules`에 적고 `just ship`으로 올리라고 안내한다. 터미널이 아니면(에이전트 등) 보여 주기만 한다.
 - `just sync`가 끝에서 `just clean`을 부른다. `just clean --dry-run`은 보여 주기만 한다.
+- **이슈나 문서가 가리키는 파일은 `.tmp/`에 두지 않는다.** 다른 세션에 넘길 자료, 이슈가 참고하는 원고처럼 남아 있어야 하는 파일은 커밋하거나 저장소 밖에 둔다. 계기: 2026-12-24 `.tmp/` 삭제 사고(CleverAIFox/aind#32에서 참고하던 `.tmp/handoff/` 원고가 `just clean`으로 지워짐).
 
 ### 결과
 
 - 좋은 점: `.env`, `.venv/` 같은 파일을 지우지 않는다. 미정이 규칙으로 바뀌어 질문이 줄어든다.
-- 나쁜 점: `.tmp/`에 둔 것은 경고 없이 사라진다. 다른 세션에 넘길 파일(`.tmp/handoff/` 등)을 `.tmp/`에 두면 안 된다. 2026-12-24 구현 중 aind의 `.tmp/handoff/` 원고가 이렇게 지워졌다(CleverAIFox/aind#32).
+- 나쁜 점: `.tmp/`에 둔 것은 경고 없이 사라진다. 그래서 이슈나 문서가 가리키는 파일은 `.tmp/`에 두지 않는다(위 규칙). 2026-12-24 구현 중 aind의 `.tmp/handoff/` 원고가 이렇게 지워졌다(CleverAIFox/aind#32).
 
 ### 확인 방법
 
