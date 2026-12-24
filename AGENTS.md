@@ -4,9 +4,14 @@
 
 ## 작업 흐름
 
-- main에 직접 쓰지 않는다. 브랜치에서 작업하고 PR로 올린다. 병합은 사람이 정한다.
+- main에 직접 쓰지 않는다. `just ship`이 브랜치를 만들어 PR을 올리고, 필수 검사를 통과하면 GitHub가 자동 병합한다.
 - 커밋 메시지와 PR 제목은 [docs/guides/commit.md](docs/guides/commit.md)를 따른다.
 - PR을 올리기 전에 `just check`를 통과시킨다.
+
+## 할 일 배정
+
+- 작업 중 발견한 일은 지금 일을 막을 때만 현재 버전(마일스톤)에 넣는다. 나머지는 이슈로 만들고, 넣을 버전과 그 이유를 적어 뒤 버전에 배정한다. 마일스톤은 `just milestone <버전>`으로 만든다.
+- 두 번 밀린 이슈는 다음 릴리스에서 하거나 닫는다.
 
 ## 사실과 출처
 
@@ -28,4 +33,5 @@
 ## 결정 기록
 
 - [docs/guides/adr.md](docs/guides/adr.md)의 기준에 하나라도 해당하는 결정은 `docs/adr/`에 ADR로 남긴다.
+- ADR의 `status`를 `accepted`로 바꾸는 결정은 사용자만 한다. 에이전트는 `proposed`로 쓴다.
 - 문서 주석은 [docs/guides/docstring.md](docs/guides/docstring.md)를 따른다.

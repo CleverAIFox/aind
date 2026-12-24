@@ -299,6 +299,27 @@ def test_update_keeps_project_context_and_refreshes_agents(tmp_path: Path) -> No
     assert project.read_text("utf-8") == "# PROJECT.md\n\n이 저장소만의 맥락\n"
 
 
+def test_agents_rules_merge_and_assignment(repo: tuple[Path, dict]) -> None:
+    """AGENTS.md가 자동 병합 흐름, 버전 배정 규칙, ADR 승인 주체를 적는다."""
+    path, answers = repo
+    agents = (path / "AGENTS.md").read_text("utf-8")
+    assert "병합은 사람이 정한다" not in agents
+    assert "GitHub가 자동 병합한다" in agents
+    assert "지금 일을 막을 때만 현재 버전" in agents
+    assert "두 번 밀린 이슈는 다음 릴리스에서 하거나 닫는다" in agents
+    has_adr_rule = "`accepted`로 바꾸는 결정은 사용자만 한다" in agents
+    assert has_adr_rule == (answers["kind"] == "code")
+
+
+def test_justfile_can_make_milestone(repo: tuple[Path, dict]) -> None:
+    """just milestone이 마일스톤을 만들고, 이미 있으면 그대로 둔다."""
+    path, _ = repo
+    justfile = (path / "justfile").read_text(encoding="utf-8")
+    assert '\nmilestone version desc="":' in justfile
+    assert "grep -qxF" in justfile
+    assert "-X POST 'repos/{owner}/{repo}/milestones'" in justfile
+
+
 FORBIDDEN_AGENT_FILES = [
     "CLAUDE.md",
     "docs/CLAUDE.md",
