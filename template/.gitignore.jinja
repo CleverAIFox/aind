@@ -3,7 +3,8 @@
 .claude/settings.local.json
 .env.*
 !.env.example
-private/
+# 일회용 작업 폴더. just clean이 묻지 않고 지운다.
+.tmp/
 {%- if kind == 'knowledge' %}
 .trash/
 .obsidian/workspace.json

@@ -182,6 +182,14 @@ def test_ruleset_has_no_bypass(repo: tuple[Path, dict]) -> None:
     assert '"0 never"' in script
 
 
+def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
+    """폴더는 git 추적과 .tmp/ 두 종류다. private/는 무시하지 않는다(ADR-0002)."""
+    path, _ = repo
+    lines = (path / ".gitignore").read_text("utf-8").splitlines()
+    assert ".tmp/" in lines
+    assert "private/" not in lines
+
+
 def test_license_matches_kind(repo: tuple[Path, dict]) -> None:
     path, answers = repo
     first = (path / "LICENSE").read_text(encoding="utf-8").splitlines()[0]
