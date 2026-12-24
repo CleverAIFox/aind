@@ -3,9 +3,10 @@ set positional-arguments
 default:
     @just --list
 
-# 클론 직후 한 번: 훅 설치{% if languages %}, 언어 도구 설치{% endif %}
+# 클론 직후 한 번: 훅 설치, 스킬 링크{% if languages %}, 언어 도구 설치{% endif %}
 setup:
     pre-commit install
+    python3 scripts/skills.py --link
 {%- if languages %}
     mise install
 {%- endif %}
@@ -14,6 +15,7 @@ setup:
 check:
     pre-commit run --all-files
     python3 .claude/hooks/guard.py --scan .
+    python3 scripts/skills.py --check
 {%- if 'python' in languages %}
 
 # Python 타입 검사와 시험

@@ -47,6 +47,8 @@ COMMON_FILES = {
     "renovate.json",
     "scripts/github-settings.sh",
     "scripts/clean.py",
+    "scripts/skills.py",
+    ".agents/skills/README.md",
     "docs/guides/commit.md",
     "docs/guides/readme.md",
     ".github/ruleset.json",
@@ -574,6 +576,45 @@ def test_sync_ends_with_clean(repo: tuple[Path, dict]) -> None:
     sync = justfile.split("\nsync:")[1].split("\n\n")[0]
     assert sync.rstrip().endswith("just clean")
     assert "git clean" not in justfile
+
+
+def run_skills(path: Path, flag: str) -> subprocess.CompletedProcess[str]:
+    """생성된 저장소에서 스킬 링크 스크립트를 돌린다."""
+    return subprocess.run(
+        ["python3", "scripts/skills.py", flag], cwd=path, capture_output=True, text=True
+    )
+
+
+def test_skill_links_point_to_agents_source(tmp_path: Path) -> None:
+    """스킬마다 .claude/skills/<이름> 링크가 원본을 가리켜야 check가 통과한다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    assert run_skills(path, "--check").returncode == 0
+    skill = path / ".agents/skills/review"
+    skill.mkdir(parents=True)
+    (skill / "SKILL.md").write_text("---\nname: review\n---\n", "utf-8")
+    missing = run_skills(path, "--check")
+    assert missing.returncode == 1
+    assert ".claude/skills/review: 링크 없음" in missing.stderr
+    assert run_skills(path, "--link").returncode == 0
+    link = path / ".claude/skills/review"
+    assert link.is_symlink()
+    assert os.readlink(link) == "../../.agents/skills/review"
+    assert (link / "SKILL.md").is_file()
+    assert run_skills(path, "--check").returncode == 0
+    (path / ".claude/skills/direct").mkdir()
+    direct = run_skills(path, "--check")
+    assert direct.returncode == 1
+    assert "원본은 .agents/skills/direct/SKILL.md에 둔다" in direct.stderr
+
+
+def test_setup_and_check_wire_skill_links(repo: tuple[Path, dict]) -> None:
+    """just setup이 링크를 만들고 just check가 확인한다."""
+    path, _ = repo
+    justfile = (path / "justfile").read_text("utf-8")
+    setup = justfile.split("\nsetup:")[1].split("\n\n")[0]
+    check = justfile.split("\ncheck:")[1].split("\n\n")[0]
+    assert "scripts/skills.py --link" in setup
+    assert "scripts/skills.py --check" in check
 
 
 def test_project_just_recipes_survive_update(tmp_path: Path) -> None:
