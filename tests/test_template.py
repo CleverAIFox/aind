@@ -467,6 +467,8 @@ def test_common_buttons_exist(repo: tuple[Path, dict]) -> None:
         ["just", "--summary"], cwd=path, check=True, capture_output=True, text=True
     )
     assert set(summary.stdout.split()) >= COMMON_BUTTONS
+    agents = (path / "AGENTS.md").read_text("utf-8")
+    assert "세 번 친 뒤에 `project.just`에 만든다" in agents
 
 
 def test_ship_waits_for_merge_then_syncs(tmp_path: Path) -> None:
