@@ -10,9 +10,10 @@ setup:
     mise install
 {%- endif %}
 
-# 커밋 전 검사 전체 실행
+# 커밋 전 검사 전체 실행. 도구별 지침 파일은 git이 추적하지 않는 것까지 찾는다.
 check:
     pre-commit run --all-files
+    python3 .claude/hooks/guard.py --scan .
 {%- if 'python' in languages %}
 
 # Python 타입 검사와 시험

@@ -8,9 +8,10 @@ setup:
     pre-commit install
     mise install
 
-# 커밋 전 검사 전체 실행
+# 커밋 전 검사 전체 실행. 도구별 지침 파일은 git이 추적하지 않는 것까지 찾는다(가드 원본은 template/).
 check:
     pre-commit run --all-files
+    python3 template/.claude/hooks/guard.py --scan .
 
 # Python 타입 검사와 시험
 check-python:

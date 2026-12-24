@@ -82,7 +82,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 | 층 | 켜지는 조건 | 더하는 것 |
 | --- | --- | --- |
-| 공통 | 항상 | 위생 훅, gitleaks, 커밋 메시지 검사, 도구별 지침 파일 금지(훅·CI), Claude Code 금지 명령 차단(`.claude/settings.json` deny 목록 + PreToolUse 훅), CI(check, pr-title), main 룰셋, 이슈·PR 양식, 저장소 설정 스크립트, Renovate, 커밋·README 규칙 |
+| 공통 | 항상 | 위생 훅, gitleaks, 커밋 메시지 검사, 도구별 지침 파일 금지(훅·CI, `just check`는 추적 안 된 파일까지), Claude Code 금지 명령 차단(`.claude/settings.json` deny 목록 + PreToolUse 훅), CI(check, pr-title), main 룰셋, 이슈·PR 양식, 저장소 설정 스크립트, Renovate, 커밋·README 규칙 |
 | 지식 | `kind=knowledge` | CC BY 4.0, Obsidian 설정 파일 제외 규칙, 노트 검사기(`schema.yaml` 기준, 훅·CI. 필드 종류, 닫힌 어휘, 링크 대상 유형, 조건부 필수, 근거 조건, 위계 순환, 이름 충돌 검사) |
 | 코드 | `kind=code` | MIT, 버그·기능·조사 이슈 양식, 의존성 검토(취약점·GPL 계열 차단), CodeQL, ADR 양식과 기준, 문서 주석 규칙 |
 | Python | `python` 선택 | ruff(훅), pyright·pytest(CI), ruff·pyright 설정 |
@@ -93,7 +93,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 | 소유 | 파일 | 갱신 시 |
 | --- | --- | --- |
-| 프로젝트 | README.md, PROJECT.md, .gitignore, .claude/human-only.txt, schema.yaml(지식) | 처음 한 번만 생성하고 덮어쓰지 않음 |
+| 프로젝트 | README.md, PROJECT.md, .gitignore, schema.yaml(지식) | 처음 한 번만 생성하고 덮어쓰지 않음 |
 | 템플릿 | 그 밖의 모든 파일(AGENTS.md 포함) | 템플릿 갱신이 반영됨 |
 
 에이전트 규칙은 둘로 나뉜다. 모든 저장소에 공통인 규칙은 템플릿 소유 `AGENTS.md`에, 그 저장소만의 맥락(목적, 용어, 폴더, 추가 규칙)은 프로젝트 소유 `PROJECT.md`에 둔다. 그래서 템플릿 갱신이 공통 규칙은 바꾸고 프로젝트 맥락은 덮지 않는다. 결정 근거는 [ADR-0001](docs/adr/0001-에이전트-규칙-소유-분리.md).

@@ -43,7 +43,7 @@ repos:
         name: forbidden agent instruction files
         entry: "금지된 지침 파일입니다. 공통 규칙은 AGENTS.md, 이 저장소의 규칙은 PROJECT.md에 씁니다"
         language: fail
-        files: (^|/)(CLAUDE\.md|\.hermes\.md|HERMES\.md|AGENTS\.override\.md|\.cursorrules)$|(^|/)\.kiro/steering/
+        files: (^|/)(CLAUDE\.md|CLAUDE\.local\.md|\.hermes\.md|HERMES\.md|AGENTS\.override\.md|\.cursorrules)$|(^|/)\.kiro/steering/
 {%- if kind == 'knowledge' %}
   - repo: local
     hooks:

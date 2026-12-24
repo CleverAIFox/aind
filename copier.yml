@@ -10,7 +10,6 @@ _answers_file: .copier-answers.yml
 _skip_if_exists:
   - README.md
   - PROJECT.md
-  - .claude/human-only.txt
   - .gitignore
   - schema.yaml
 
