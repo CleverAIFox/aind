@@ -448,6 +448,23 @@ def test_clean_follows_rules_and_keeps_work(tmp_path: Path) -> None:
     assert not (path / ".clean-rules").exists()
 
 
+def test_clean_skips_items_inside_listed_folder(tmp_path: Path) -> None:
+    """자체 .gitignore(*)가 있는 캐시 폴더는 폴더 하나로만 다룬다(#69)."""
+    path = clean_repo(tmp_path)
+    cache = path / ".ruff_cache"
+    (cache / "0.17.8").mkdir(parents=True)
+    (cache / ".gitignore").write_text("*\n", "utf-8")
+    (cache / "CACHEDIR.TAG").write_text("x\n", "utf-8")
+    (cache / "0.17.8/a").write_text("x\n", "utf-8")
+    preview = run_clean(path, "--dry-run")
+    assert "지울 것: .ruff_cache/" in preview
+    assert ".ruff_cache/.gitignore" not in preview
+    assert ".ruff_cache/0.17.8/" not in preview
+    out = run_clean(path, answers="")
+    assert not cache.exists()
+    assert ".ruff_cache/CACHEDIR.TAG" not in out
+
+
 @pytest.mark.parametrize(
     ("answer", "kept", "section"),
     [("1", False, None), ("2", False, "[지울 것]"), ("3", True, "[둘 것]")],
