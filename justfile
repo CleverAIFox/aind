@@ -46,6 +46,17 @@ renovate repo="":
     gh workflow run renovate.yml -f repo="$1"
     @echo "진행: gh run list --workflow renovate.yml --limit 1"
 
+# 마일스톤(버전)을 만든다. 이미 있으면 그대로 둔다. 이슈 배정은 gh issue edit <번호> --milestone <버전>
+# 예: just milestone 0.8.0 "비밀값과 환경 재현"
+milestone version desc="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if gh api 'repos/{owner}/{repo}/milestones?state=all' --paginate --jq '.[].title' | grep -qxF "$1"; then
+        echo "마일스톤 $1 이 이미 있습니다."
+    else
+        gh api -X POST 'repos/{owner}/{repo}/milestones' -f title="$1" -f description="$2" --jq '"마일스톤 \(.title) 을 만들었습니다: \(.html_url)"'
+    fi
+
 # 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제
 sync:
     #!/usr/bin/env bash
