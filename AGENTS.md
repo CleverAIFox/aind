@@ -5,6 +5,7 @@
 ## 작업 흐름
 
 - main에 직접 쓰지 않는다. `just ship`이 브랜치를 만들어 PR을 올리고, 필수 검사를 통과하면 GitHub가 자동 병합한다.
+- 파일 변경은 `just ship`으로만 올린다. 이슈와 댓글은 `gh`로 직접 써도 된다.
 - 커밋 메시지와 PR 제목은 [docs/guides/commit.md](docs/guides/commit.md)를 따른다.
 - PR을 올리기 전에 `just check`를 통과시킨다.
 
