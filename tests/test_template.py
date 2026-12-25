@@ -657,13 +657,79 @@ def test_ship_stops_on_failed_checks(tmp_path: Path) -> None:
     assert current_branch(path).startswith("work/")
 
 
-def test_sync_ends_with_clean(repo: tuple[Path, dict]) -> None:
-    """just sync가 끝에서 just clean을 부른다."""
+# 0.6.0 sync의 끝부분. 하위 저장소가 바로 뒤에 import 줄을 넣어 두었다.
+# 이 끝이 바뀌면 갱신이 충돌한다.
+SYNC_TAIL_060 = [
+    "for b in $(git branch --format '%(refname:short) %(upstream:track)'"
+    " | awk '$2 == \"[gone]\" {print $1}'); do",
+    'git branch -D "$b"',
+    "done",
+]
+
+
+def test_sync_calls_prune_then_clean(repo: tuple[Path, dict]) -> None:
+    """just sync가 prune 다음에 clean을 부르고, 둘 다 빠지지 않는다."""
     path, _ = repo
     justfile = (path / "justfile").read_text(encoding="utf-8")
     sync = justfile.split("\nsync:")[1].split("\n\n")[0]
-    assert sync.rstrip().endswith("just clean")
+    lines = [line.strip() for line in sync.strip().splitlines()]
+    assert lines.count("python3 scripts/prune_branches.py") == 1
+    assert lines.count("just clean") == 1
+    assert lines.index("python3 scripts/prune_branches.py") < lines.index("just clean")
     assert "git clean" not in justfile
+
+
+def test_sync_tail_matches_060_then_import(repo: tuple[Path, dict]) -> None:
+    """sync는 0.6.0과 같은 반복문으로 끝나고, 바로 뒤에는 import만 온다."""
+    path, _ = repo
+    justfile = (path / "justfile").read_text(encoding="utf-8")
+    sync, after = justfile.split("\nsync:")[1].split("\n\n", 1)
+    lines = [line.strip() for line in sync.strip().splitlines()]
+    assert lines[-3:] == SYNC_TAIL_060
+    assert [line for line in after.splitlines() if line.strip()] == [
+        "# 이 저장소만의 레시피는 project.just에 쓴다."
+        " 프로젝트 소유라 템플릿 갱신이 덮어쓰지 않는다.",
+        "import? 'project.just'",
+    ]
+    assert justfile.index("\nclean *args:") < justfile.index("\nsync:")
+
+
+def test_forbidden_hook_before_commit_msg_hook(repo: tuple[Path, dict]) -> None:
+    """forbidden-agent-files는 conventional-pre-commit 앞에 둔다.
+
+    하위 저장소가 파일 끝에 자기 훅을 더해 두어, 끝에 넣으면 충돌한다.
+    """
+    path, _ = repo
+    config = (path / ".pre-commit-config.yaml").read_text("utf-8")
+    assert config.index("id: forbidden-agent-files") < config.index(
+        "id: conventional-pre-commit"
+    )
+
+
+@pytest.mark.slow
+def test_hooks_block_conflict_markers(repo: tuple[Path, dict]) -> None:
+    """병합 중이 아니어도 충돌 표시가 든 파일을 훅이 막는다.
+
+    copier update가 남긴 표시는 병합 상태가 아니라서 기본 설정으로는 통과한다.
+    """
+    path, _ = repo
+    subprocess.run(["git", "init", "-q", "-b", "main"], cwd=path, check=True)
+    marked = path / "notes.txt"
+    marked.write_text(
+        "앞\n<<<<<<< before updating\n옛 줄\n=======\n새 줄\n>>>>>>> after updating\n",
+        "utf-8",
+    )
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+    result = subprocess.run(
+        ["pre-commit", "run", "check-merge-conflict", "--files", "notes.txt"],
+        cwd=path,
+        capture_output=True,
+        text=True,
+    )
+    assert result.returncode != 0, result.stdout
+    assert "notes.txt" in result.stdout
+    ci = (ROOT / ".pre-commit-config.yaml").read_text("utf-8")
+    assert "--assume-in-merge" in ci
 
 
 def run_skills(path: Path, flag: str) -> subprocess.CompletedProcess[str]:

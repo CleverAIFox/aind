@@ -13,6 +13,8 @@ repos:
       - id: check-yaml
       - id: check-json
       - id: check-merge-conflict
+        # 병합 중이 아니어도 충돌 표시를 찾는다(copier update가 남긴 표시는 병합 상태가 아니다).
+        args: [--assume-in-merge]
       - id: check-added-large-files
         args: [--maxkb=1024]
       - id: no-commit-to-branch

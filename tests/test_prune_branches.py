@@ -230,8 +230,10 @@ def test_branch_moved_after_lookup_is_kept(setup, monkeypatch) -> None:
     ],
 )
 def test_sync_prunes_before_clean(justfile: str, script: str) -> None:
-    """aind와 템플릿의 sync가 정리를 부르고, 그 뒤 clean으로 끝난다."""
+    """aind와 템플릿의 sync가 prune 다음에 clean을 부르고, 둘 다 빠지지 않는다."""
     text = (ROOT / justfile).read_text("utf-8")
     sync = text.split("\nsync:")[1].split("\n\n")[0]
     lines = [line.strip() for line in sync.strip().splitlines()]
-    assert lines[-2:] == [f"python3 {script}", "just clean"]
+    assert lines.count(f"python3 {script}") == 1
+    assert lines.count("just clean") == 1
+    assert lines.index(f"python3 {script}") < lines.index("just clean")

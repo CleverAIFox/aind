@@ -22,6 +22,8 @@ repos:
         exclude: ^\.obsidian/
 {%- endif %}
       - id: check-merge-conflict
+        # 병합 중이 아니어도 충돌 표시를 찾는다(copier update가 남긴 표시는 병합 상태가 아니다).
+        args: [--assume-in-merge]
       - id: check-added-large-files
         args: [--maxkb=1024]
       - id: no-commit-to-branch
@@ -30,11 +32,7 @@ repos:
     rev: v8.30.1
     hooks:
       - id: gitleaks
-  - repo: https://github.com/compilerla/conventional-pre-commit
-    rev: v4.5.0
-    hooks:
-      - id: conventional-pre-commit
-        stages: [commit-msg]
+  # conventional-pre-commit 앞에 둔다. 하위 저장소가 파일 끝에 자기 훅을 더해 두어, 끝에 넣으면 갱신이 충돌한다.
   - repo: local
     hooks:
       # 도구별 지침 파일은 AGENTS.md를 가리거나 덮어쓴다. 규칙은 AGENTS.md와 PROJECT.md에만 둔다.
@@ -44,6 +42,11 @@ repos:
         entry: "금지된 지침 파일입니다. 공통 규칙은 AGENTS.md, 이 저장소의 규칙은 PROJECT.md에 씁니다"
         language: fail
         files: (^|/)(CLAUDE\.md|CLAUDE\.local\.md|\.hermes\.md|HERMES\.md|AGENTS\.override\.md|\.cursorrules)$|(^|/)\.kiro/steering/
+  - repo: https://github.com/compilerla/conventional-pre-commit
+    rev: v4.5.0
+    hooks:
+      - id: conventional-pre-commit
+        stages: [commit-msg]
 {%- if kind == 'knowledge' %}
   - repo: local
     hooks:
