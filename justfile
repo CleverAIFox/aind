@@ -153,7 +153,8 @@ new name dir *copier_args:
     fi
     echo "웜스타트 완료: $repo ($dir)"
 
-# 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제, just clean
+# 병합 뒤 main 최신화, 원격에서 지워진 로컬 브랜치 삭제, 끝난 원격 작업 브랜치 삭제, just clean
+# 원격은 work/*·renovate/* 중 PR이 병합·닫혔고 끝 커밋이 그 PR과 같은 것만 지운다. 먼저 보기만: python3 template/scripts/prune_branches.py --dry-run
 sync:
     #!/usr/bin/env bash
     set -euo pipefail
@@ -163,6 +164,7 @@ sync:
     for b in $(git branch --format '%(refname:short) %(upstream:track)' | awk '$2 == "[gone]" {print $1}'); do
         git branch -D "$b"
     done
+    python3 template/scripts/prune_branches.py
     just clean
 
 # git이 무시하는 파일 정리: .tmp/는 묻지 않고 지우고, 규칙(.clean-rules)에 없는 것은 묻는다

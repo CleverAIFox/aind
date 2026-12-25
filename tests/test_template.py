@@ -47,6 +47,7 @@ COMMON_FILES = {
     "renovate.json",
     "scripts/github-settings.sh",
     "scripts/clean.py",
+    "scripts/prune_branches.py",
     "scripts/skills.py",
     "scripts/pr_evidence.py",
     ".agents/skills/README.md",
@@ -494,6 +495,7 @@ SHIP_GH = """#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
   "pr view "*) echo "$GH_STATE" ;;
+  "pr list "*) echo "[]" ;;
   "pr create "*) cat "${@: -1}" >> "$GH_LOG" ;;
   "pr checks "*) [[ "$GH_FAILED" == "0" ]] && echo 0 || { echo 1; } ;;
 esac
