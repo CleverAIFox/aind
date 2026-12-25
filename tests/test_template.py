@@ -773,12 +773,25 @@ def test_update_keeps_project_context_and_refreshes_agents(tmp_path: Path) -> No
     assert project.read_text("utf-8") == "# PROJECT.md\n\n이 저장소만의 맥락\n"
 
 
+SHIP_ONLY_RULE = (
+    "- 파일 변경은 `just ship`으로만 올린다. 이슈와 댓글은 `gh`로 직접 써도 된다."
+)
+
+
+def test_aind_agents_has_ship_only_rule() -> None:
+    """aind 자신의 AGENTS.md도 같은 줄을 두고 옛 문구가 없다."""
+    agents = (ROOT / "AGENTS.md").read_text("utf-8")
+    assert SHIP_ONLY_RULE in agents
+    assert "병합은 사람이 정한다" not in agents
+
+
 def test_agents_rules_merge_and_assignment(repo: tuple[Path, dict]) -> None:
     """AGENTS.md가 자동 병합 흐름, 버전 배정 규칙, ADR 승인 주체를 적는다."""
     path, answers = repo
     agents = (path / "AGENTS.md").read_text("utf-8")
     assert "병합은 사람이 정한다" not in agents
     assert "GitHub가 자동 병합한다" in agents
+    assert SHIP_ONLY_RULE in agents
     assert "지금 일을 막을 때만 현재 버전" in agents
     assert "두 번 밀린 이슈는 다음 릴리스에서 하거나 닫는다" in agents
     has_adr_rule = "`accepted`로 바꾸는 결정은 사용자만 한다" in agents
@@ -898,6 +911,9 @@ ALLOWED_BASH = [
     "git mv CLAUDE.md PROJECT.md",
     "mv CLAUDE.md PROJECT.md",
     "pytest -q",
+    'gh issue create --title "x" --body-file b.md --label task',
+    'gh issue comment 39 --body "확인"',
+    "gh issue edit 74 --milestone 0.8.0",
     "gh pr review 3 --comment -b ok",
     "just ship 'feat: x'",
 ]
