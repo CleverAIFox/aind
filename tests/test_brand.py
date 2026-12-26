@@ -126,6 +126,28 @@ def test_brand_readme_rules() -> None:
     assert "15px" in readme
 
 
+PROJECT_OVERRIDES = ("main", "main-strong", "on-main")
+
+
+def test_theme_hierarchy_names_real_tokens() -> None:
+    """테마 위계 표가 말하는 토큰이 tokens.json에 있다. 프로젝트 몫은 대표색 셋."""
+    readme = (BRAND / "README.md").read_text("utf-8")
+    section = readme.split("## 테마 위계", 1)[1].split("\n## ", 1)[0]
+    assert "대표색과 로고만 덮어쓴다" in section
+    assert "다시 보기 이슈" in section
+    assert "토큰(MIT)은 copier 템플릿으로" in section
+    assert "로고는" in section and "링크" in section
+    tokens = json.loads((BRAND / "tokens.json").read_text("utf-8"))
+    for name in PROJECT_OVERRIDES:
+        assert f"`{name}`" in section
+        assert set(tokens["semantic"][name]) >= {"light", "dark"}
+    for common in ("success", "error"):
+        assert common in tokens["semantic"]
+    assert {"button", "card", "input"} <= set(tokens["radius"])
+    adr = next((ROOT / "docs/adr").glob("0012-*.md")).read_text("utf-8")
+    assert "테마 위계: aind가 공통" in adr
+
+
 def test_root_readme_shows_fox_per_scheme() -> None:
     """루트 README 맨 위에 밝은·어두운 화면별 aind 여우가 있고, 그 파일이 있다."""
     readme = (ROOT / "README.md").read_text("utf-8")
