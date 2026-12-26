@@ -861,6 +861,22 @@ WRITING_STYLE_RULES = [
 ]
 
 
+BULK_EXCEPTION = (
+    "예외: 소급 기준 3번(기계가 정확히 바꿀 수 있는 것)에 해당하고, "
+    "대상 목록 이슈가 있고, 바뀐 곳을 전부 확인할 때만 한 번에 바꾼다."
+)
+
+
+def test_agents_bulk_replace_exception(repo: tuple[Path, dict]) -> None:
+    """일괄 치환 금지와 그 예외(조건 셋)가 같은 줄에 있다. aind 자신도 같다."""
+    path, _ = repo
+    for agents in (path / "AGENTS.md", ROOT / "AGENTS.md"):
+        lines = agents.read_text("utf-8").splitlines()
+        (line,) = [x for x in lines if "일괄 치환" in x]
+        assert line.startswith("- 여러 파일의 본문을 일괄 치환(sed 등)하지 않는다.")
+        assert line.endswith(BULK_EXCEPTION)
+
+
 def test_agents_has_writing_style(repo: tuple[Path, dict]) -> None:
     """생성된 AGENTS.md와 aind 자신의 AGENTS.md가 기록 문체 규칙을 둔다."""
     path, _ = repo
