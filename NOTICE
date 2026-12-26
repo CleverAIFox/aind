@@ -1,0 +1,5 @@
+이 저장소는 MIT(LICENSE)다. 예외가 하나 있다.
+
+brand/의 로고와 캐릭터(brand/logo/, brand/icon/, brand/glyphs.py, brand/build.py)는
+MIT에서 제외하고 모든 권리를 보유한다. brand/tokens.json과 brand/tokens.css는 MIT다.
+자세한 내용은 brand/LICENSE를 본다.

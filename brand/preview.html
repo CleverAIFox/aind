@@ -1,0 +1,17 @@
+<!doctype html><html lang="ko"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>여우 테마 미리 보기</title><link rel="stylesheet" href="tokens.css">
+<style>*{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:28px;background:var(--c-page-bg);color:var(--c-page-text);font:400 var(--size-body)/1.6 var(--font-sans)}
+.card{width:min(430px,100%);background:var(--c-card-bg);color:var(--c-card-text);border-radius:var(--radius-card);padding:32px}
+h1{font-size:var(--size-heading);margin:12px 0 20px}img{width:84px;display:block}label{display:block;font-size:var(--size-label);color:var(--c-field-label);margin:14px 0 6px}
+input{width:100%;height:54px;padding:0 16px;border-radius:var(--radius-input);border:2px solid var(--c-field-line);background:var(--c-field-bg);color:var(--c-field-text);font:inherit}input::placeholder{color:var(--c-field-placeholder);opacity:1}
+input:focus{outline:3px solid var(--c-field-focus);outline-offset:2px}.ok input{border-color:var(--c-field-success-line)}.no input{border-color:var(--c-field-error-line)}.ck input{border-color:var(--c-field-notice-line)}
+p{font-size:var(--size-label);margin:6px 0 0}.ok p{color:var(--c-field-success-text)}.no p{color:var(--c-field-error-text)}.ck p{color:var(--c-field-notice-text)}
+button{width:100%;height:54px;border:0;border-radius:var(--radius-button);font:600 var(--size-body) var(--font-sans);margin-top:12px;cursor:pointer}
+.b1{background:var(--c-button-primary-bg);color:var(--c-button-primary-text);margin-top:22px}.b1:hover{background:var(--c-button-primary-bg-hover)}.b2{background:var(--c-button-secondary-bg);color:var(--c-button-secondary-text)}
+.l{text-align:center}.l a{color:var(--c-link-text)}.n{display:grid;gap:8px;margin-top:16px}.n div{border-radius:14px;padding:10px 14px;font-size:var(--size-label)}
+.n1{background:var(--c-success-bg);color:var(--c-success-text)}.n2{background:var(--c-error-bg);color:var(--c-error-text)}.n3{background:var(--c-notice-bg);color:var(--c-notice-text)}</style>
+<main class="card"><picture><source media="(prefers-color-scheme: dark)" srcset="logo/maat-dark.svg"><img src="logo/maat-light.svg" alt="여우가 저울을 품은 로고"></picture><h1>로그인</h1>
+<div class="ok"><label for="a">이메일</label><input id="a" value="fox@example.com"><p>✓ 올바른 형식이에요</p></div>
+<div class="no"><label for="b">비밀번호</label><input id="b" type="password" value="1234"><p>✕ 8자 이상 입력해 주세요</p></div>
+<div class="ck"><label for="c">이름</label><input id="c" placeholder="표시할 이름"><p>! 한 번 더 확인해 주세요</p></div>
+<button class="b1">로그인</button><button class="b2">취소</button><p class="l"><a href="#">회원가입</a></p>
+<div class="n"><div class="n1">✓ 저장했어요</div><div class="n2">✕ 저장하지 못했어요</div><div class="n3">! 곡 길이가 3초 달라요</div></div></main></html>

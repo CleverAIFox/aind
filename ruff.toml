@@ -13,3 +13,5 @@ convention = "google"
 
 [lint.per-file-ignores]
 "tests/**" = ["D"]
+# SVG 경로 데이터가 한 줄에 길게 들어간다. 다른 규칙은 그대로 본다.
+"brand/*.py" = ["E501"]

@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="brand/logo/aind-dark.svg">
+  <img src="brand/logo/aind-light.svg" alt="쌓인 층을 품은 여우, aind 로고" width="160">
+</picture>
+
 # aind
 
 저장소 생성·갱신용 AIND 플랫폼 템플릿
@@ -80,6 +85,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 | `copier.yml` | 생성 시 묻는 질문 |
 | `template/` | 생성되는 파일. 질문 답에 따라 켜지고 꺼진다 |
 | `licenses/` | 템플릿이 불러 쓰는 라이선스 원문 |
+| `brand/` | 여우 브랜드: 토큰(`tokens.json` 원본, `tokens.css` 생성물), 로고, 아이콘. 라이선스가 따로다(`brand/LICENSE`) |
 | `tests/` | 조합별 생성 시험 |
 
 ### 층
@@ -129,4 +135,4 @@ uv run pytest
 
 ## 라이선스
 
-[MIT](LICENSE)
+[MIT](LICENSE). 예외: `brand/`의 로고와 캐릭터(`logo/`, `icon/`, `glyphs.py`, `build.py`)는 MIT에서 제외하고 모든 권리를 보유한다. `brand/tokens.json`과 `brand/tokens.css`는 MIT다. [NOTICE](NOTICE), [brand/LICENSE](brand/LICENSE).
