@@ -50,6 +50,8 @@ COMMON_FILES = {
     "scripts/prune_branches.py",
     "scripts/skills.py",
     "scripts/pr_evidence.py",
+    "scripts/secrets.py",
+    "secrets.txt",
     ".agents/skills/README.md",
     "docs/guides/commit.md",
     "docs/guides/readme.md",

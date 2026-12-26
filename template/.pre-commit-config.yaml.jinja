@@ -42,6 +42,13 @@ repos:
         entry: "금지된 지침 파일입니다. 공통 규칙은 AGENTS.md, 이 저장소의 규칙은 PROJECT.md에 씁니다"
         language: fail
         files: (^|/)(CLAUDE\.md|CLAUDE\.local\.md|\.hermes\.md|HERMES\.md|AGENTS\.override\.md|\.cursorrules)$|(^|/)\.kiro/steering/
+      # .env에는 비밀이 아닌 값과 참조(keychain:<이름> 등)만 둔다. 추적하지 않는 파일이라 매번 직접 읽는다.
+      - id: check-env
+        name: no secrets in .env
+        entry: python3 scripts/secrets.py check-env
+        language: python
+        pass_filenames: false
+        always_run: true
   - repo: https://github.com/compilerla/conventional-pre-commit
     rev: v4.5.0
     hooks:
