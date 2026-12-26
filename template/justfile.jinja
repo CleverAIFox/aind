@@ -10,7 +10,7 @@ setup:
 {%- if languages %}
     mise install
 {%- endif %}
-    python3 scripts/secrets.py list
+    python3 scripts/keychain.py list
 
 # 커밋 전 검사 전체 실행. 도구별 지침 파일은 git이 추적하지 않는 것까지 찾는다.
 check:
@@ -50,7 +50,7 @@ ship msg evidence="":
     #!/usr/bin/env bash
     set -euo pipefail
     # .env에 비밀값이 있으면 올리지 않는다. .env는 git이 추적하지 않아 커밋 훅만으로는 못 본다.
-    python3 scripts/secrets.py check-env
+    python3 scripts/keychain.py check-env
     if [[ -z "$(git status --porcelain)" ]]; then
         echo "커밋할 변경이 없습니다."
         exit 1
@@ -113,7 +113,7 @@ ship msg evidence="":
 # Renovate는 aind 저장소의 워크플로가 돌린다.
 # 비밀값: just secret list | set <이름> | run <명령...>. 목록은 secrets.txt, 값은 키체인
 secret *args:
-    python3 scripts/secrets.py "$@"
+    python3 scripts/keychain.py "$@"
 
 renovate:
     #!/usr/bin/env bash

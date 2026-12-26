@@ -7,10 +7,10 @@
 이름은 키체인 항목의 서비스 이름이고, 환경 변수 이름은 이름을 대문자로 바꾸고
 -를 _로 바꾼 것이다(maat-db-password → MAAT_DB_PASSWORD).
 
-    python3 scripts/secrets.py list           # 목록과 키체인에 있는지(값은 안 보임)
-    python3 scripts/secrets.py set <이름>     # 사람이 직접 입력해 키체인에 넣는다
-    python3 scripts/secrets.py run <명령...>  # 꺼내서 환경 변수로 넘겨 실행
-    python3 scripts/secrets.py check-env      # .env에 비밀값이 있으면 1
+    python3 scripts/keychain.py list           # 목록과 키체인에 있는지(값은 안 보임)
+    python3 scripts/keychain.py set <이름>     # 사람이 직접 입력해 키체인에 넣는다
+    python3 scripts/keychain.py run <명령...>  # 꺼내서 환경 변수로 넘겨 실행
+    python3 scripts/keychain.py check-env      # .env에 비밀값이 있으면 1
 
 값을 자동으로 만들지 않는다. DB·RabbitMQ의 아이디와 비밀번호도 사람이 정해 넣는다.
 `set`은 터미널에서만 되고, 값은 macOS `security`가 직접 묻는다(이 스크립트를 거치지
@@ -136,7 +136,7 @@ def cmd_set(secrets: list[Secret], name: str) -> int:
 def cmd_run(secrets: list[Secret], command: list[str]) -> int:
     """키체인에서 꺼낸 값을 환경 변수로 넘겨 명령을 실행한다."""
     if not command:
-        print("쓰는 법: secrets.py run <명령...>")
+        print("쓰는 법: keychain.py run <명령...>")
         return 2
     tool = security()
     if tool is None and secrets:
@@ -220,7 +220,7 @@ def main(argv: list[str]) -> int:
         for e in errs:
             print(e)
         return 1 if errs else 0
-    print("쓰는 법: secrets.py list | set <이름> | run <명령...> | check-env")
+    print("쓰는 법: keychain.py list | set <이름> | run <명령...> | check-env")
     return 2
 
 

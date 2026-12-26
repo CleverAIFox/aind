@@ -45,7 +45,7 @@ repos:
       # .env에는 비밀이 아닌 값과 참조(keychain:<이름> 등)만 둔다. 추적하지 않는 파일이라 매번 직접 읽는다.
       - id: check-env
         name: no secrets in .env
-        entry: python3 scripts/secrets.py check-env
+        entry: python3 scripts/keychain.py check-env
         language: python
         pass_filenames: false
         always_run: true

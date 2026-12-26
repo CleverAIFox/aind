@@ -1,4 +1,4 @@
-"""비밀값 목록·주입·.env 검사(scripts/secrets.py, `just secret`) 시험.
+"""비밀값 목록·주입·.env 검사(scripts/keychain.py, `just secret`) 시험.
 
 키체인은 가짜 security(AIND_SECURITY)로 바꾼다. 진짜 키체인은 건드리지 않는다.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import os
 import pty
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -17,7 +18,7 @@ import yaml
 from copier import run_copy
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "template/scripts/secrets.py"
+SCRIPT = ROOT / "template/scripts/keychain.py"
 SENTINEL = "s3ntinel-값-9f2c"
 
 FAKE_SECURITY = """#!/usr/bin/env python3
@@ -66,7 +67,7 @@ def env_for(repo: Path, store: dict[str, str] | None = None) -> dict[str, str]:
 
 
 def run(repo: Path, *args: str, env: dict[str, str] | None = None):
-    """secrets.py를 그 폴더에서 돌린다."""
+    """keychain.py를 그 폴더에서 돌린다."""
     return subprocess.run(
         [sys.executable, str(SCRIPT), *args],
         cwd=repo,
@@ -231,18 +232,18 @@ def render(dst: Path, **data: object) -> Path:
 
 
 def test_generated_repo_wiring(tmp_path: Path) -> None:
-    """목록 파일은 값 없는 예시만, 레시피·setup·ship·훅이 secrets.py를 부른다."""
+    """목록 파일은 값 없는 예시만, 레시피·setup·ship·훅이 keychain.py를 부른다."""
     path = render(tmp_path / "repo")
     listed = (path / "secrets.txt").read_text("utf-8")
     assert all(line.startswith("#") for line in listed.splitlines())
     assert "app-db-password | 로컬 DB 비밀번호 |" in listed
     assert "app-rabbitmq-user" in listed
     justfile = (path / "justfile").read_text("utf-8")
-    assert '\nsecret *args:\n    python3 scripts/secrets.py "$@"\n' in justfile
+    assert '\nsecret *args:\n    python3 scripts/keychain.py "$@"\n' in justfile
     setup = justfile.split("\nsetup:\n", 1)[1].split("\n\n", 1)[0]
-    assert setup.rstrip().endswith("python3 scripts/secrets.py list")
+    assert setup.rstrip().endswith("python3 scripts/keychain.py list")
     ship = justfile.split('\nship msg evidence="":\n', 1)[1]
-    first = ship.index("python3 scripts/secrets.py check-env")
+    first = ship.index("python3 scripts/keychain.py check-env")
     assert first < ship.index("git status --porcelain")
     config = yaml.safe_load((path / ".pre-commit-config.yaml").read_text("utf-8"))
     hook = next(
@@ -338,3 +339,22 @@ def test_empty_home_setup_then_check(tmp_path: Path) -> None:
         for p in root.rglob("*"):
             if p.is_file() and ".git" not in p.parts:
                 assert SENTINEL not in p.read_text("utf-8", errors="replace"), p
+
+
+def script_names(folder: Path) -> set[str]:
+    """템플릿 스크립트의 모듈 이름. 조건부 이름({% if %}x.py{% endif %})은 x."""
+    names = set()
+    for p in folder.iterdir():
+        m = re.fullmatch(r"(?:\{%.*?%\})?([^{}]+)\.py(?:\{%.*?%\})?", p.name)
+        if m:
+            names.add(m.group(1))
+    return names
+
+
+def test_template_scripts_do_not_shadow_stdlib(tmp_path: Path) -> None:
+    """템플릿 스크립트 이름이 표준 모듈과 겹치지 않는다(겹치면 import가 가려진다)."""
+    names = script_names(ROOT / "template/scripts")
+    assert {"keychain", "check_notes", "check_sources"} <= names
+    assert not names & set(sys.stdlib_module_names)
+    (tmp_path / "secrets.py").write_text("", encoding="utf-8")
+    assert script_names(tmp_path) & set(sys.stdlib_module_names) == {"secrets"}
