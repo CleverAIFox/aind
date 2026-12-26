@@ -220,6 +220,30 @@ def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
     assert "private/" not in lines
 
 
+def test_gitignore_always_ignores_pycache(repo: tuple[Path, dict]) -> None:
+    """__pycache__/는 언어와 상관없이 최상위 .gitignore에 한 번 있다.
+
+    scripts/의 파이썬 도구가 파이썬 층이 없는 저장소에서도 __pycache__를 만든다.
+    """
+    path, _ = repo
+    lines = (path / ".gitignore").read_text("utf-8").splitlines()
+    assert lines.count("__pycache__/") == 1
+    if not (path / ".git").exists():
+        subprocess.run(["git", "init", "-q"], cwd=path, check=True)
+    res = subprocess.run(
+        [
+            "git",
+            "check-ignore",
+            "--no-index",
+            "scripts/__pycache__/keychain.cpython-313.pyc",
+        ],
+        cwd=path,
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+
+
 def test_analysis_note_template_sections(repo: tuple[Path, dict]) -> None:
     """분석 노트 양식은 머리말(재현 명령 포함)과 질문·발견·그래서·한계 절을 둔다."""
     path, answers = repo
@@ -1379,7 +1403,7 @@ def test_language_ignores_follow_the_layer(tmp_path: Path, lang: str) -> None:
     folder = {"python": "backend", "java": "server", "node": "frontend"}[lang]
     base = {"project_name": "s", "description": "t", "kind": "code"}
     run_copy(str(ROOT), tmp_path, data=base, defaults=True, vcs_ref="HEAD", quiet=True)
-    assert "__pycache__" not in (tmp_path / ".gitignore").read_text("utf-8")
+    assert ".venv/" not in (tmp_path / ".gitignore").read_text("utf-8").splitlines()
     later = {**base, "languages": [lang], f"{lang}_dir": folder}
     run_copy(
         str(ROOT),
