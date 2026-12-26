@@ -73,6 +73,8 @@ CODE_FILES = {
     ".github/ISSUE_TEMPLATE/feature.yml",
     ".github/ISSUE_TEMPLATE/research.yml",
     ".github/workflows/dependency-review.yml",
+    ".github/workflows/c4-pages.yml",
+    "docs/c4/.gitignore",
 }
 
 
@@ -1391,3 +1393,41 @@ def test_obsidian_tracks_shared_settings_only(repo: tuple[Path, dict]) -> None:
     ignored = {line.split("\t")[1] for line in res.stdout.splitlines()}
     assert ignored == set(OBSIDIAN_IGNORED)
     assert all(".obsidian/.gitignore" in line for line in res.stdout.splitlines())
+
+
+def test_c4_pages_workflow(repo: tuple[Path, dict]) -> None:
+    """code 저장소: 모델을 검증한 뒤 빌드해 Pages 산출물로만 올린다. 커밋하지 않는다."""
+    path, answers = repo
+    wf_path = path / ".github/workflows/c4-pages.yml"
+    if answers["kind"] != "code":
+        assert not wf_path.exists() and not (path / "docs/c4").exists()
+        return
+    text = wf_path.read_text("utf-8")
+    assert text == (ROOT / ".github/workflows/c4-pages.yml").read_text("utf-8")
+    assert text.index(" validate") < text.index(" build -o")
+    assert '-o "$RUNNER_TEMP/site"' in text
+    for word in ("git commit", "git push", "contents: write"):
+        assert word not in text
+    wf = yaml.safe_load(text)
+    assert wf["permissions"] == {"contents": "read"}
+    deploy = wf["jobs"]["deploy"]
+    assert deploy["permissions"] == {"pages": "write", "id-token": "write"}
+    triggers = wf.get("on", wf.get(True))
+    assert "pull_request" not in triggers and "push" in triggers
+    assert "upload-pages-artifact" in text and "deploy-pages" in text
+    ignore = (path / "docs/c4/.gitignore").read_text("utf-8")
+    assert "/dist/" in ignore
+
+
+def test_renovate_updates_workflow_tool_versions() -> None:
+    """Renovate 정규식 관리자가 워크플로의 LikeC4 버전 줄을 읽는다."""
+    config = json.loads((ROOT / "template/renovate.json").read_text("utf-8"))
+    (manager,) = config["customManagers"]
+    pattern = manager["matchStrings"][0].replace("(?<", "(?P<")
+    text = (ROOT / ".github/workflows/c4-pages.yml").read_text("utf-8")
+    m = re.search(pattern, text)
+    assert m, "버전 줄을 못 찾음"
+    assert m.group("datasource") == "npm" and m.group("depName") == "likec4"
+    assert m.group("currentValue") == "1.62.0"
+    files = re.compile(manager["managerFilePatterns"][0].strip("/"))
+    assert files.search(".github/workflows/c4-pages.yml")
