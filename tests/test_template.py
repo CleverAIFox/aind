@@ -893,6 +893,15 @@ def test_aind_agents_has_ship_only_rule() -> None:
     assert "병합은 사람이 정한다" not in agents
 
 
+ASSIGNMENT_RULES = [
+    "- 작고 지금 일과 관련 있으면 이슈를 만들지 않고 그 자리에서 끝낸다.",
+    "- 크거나 다른 저장소의 일일 때만 이슈로 만들고, 끝낼 버전(마일스톤)을 적는다.",
+    "- 새 일보다 열린 이슈를 먼저 비운다. 급한 것 먼저, 그다음 오래된 것.",
+    "- 두 번 밀린 이슈는 바로 하거나 닫는다. "
+    "사용자가 순서를 바꿔 밀린 것은 이슈에 이유를 적으면 세지 않는다.",
+]
+
+
 def test_agents_rules_merge_and_assignment(repo: tuple[Path, dict]) -> None:
     """AGENTS.md가 자동 병합 흐름, 버전 배정 규칙, ADR 승인 주체를 적는다."""
     path, answers = repo
@@ -900,8 +909,12 @@ def test_agents_rules_merge_and_assignment(repo: tuple[Path, dict]) -> None:
     assert "병합은 사람이 정한다" not in agents
     assert "GitHub가 자동 병합한다" in agents
     assert SHIP_ONLY_RULE in agents
-    assert "지금 일을 막을 때만 현재 버전" in agents
-    assert "두 번 밀린 이슈는 다음 릴리스에서 하거나 닫는다" in agents
+    section = agents.split("## 할 일 배정\n", 1)[1].split("\n## ", 1)[0]
+    for rule in ASSIGNMENT_RULES:
+        assert rule in section, rule
+    assert "지금 일을 막을 때만" not in agents
+    own = (ROOT / "AGENTS.md").read_text("utf-8")
+    assert own.split("## 할 일 배정\n", 1)[1].split("\n## ", 1)[0] == section
     has_adr_rule = "`accepted`로 바꾸는 결정은 사용자만 한다" in agents
     assert has_adr_rule == (answers["kind"] == "code")
 
