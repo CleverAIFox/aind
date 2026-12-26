@@ -1,11 +1,21 @@
-"""노트 머리 정보를 schema.yaml에 맞춰 검사한다.
+"""노트를 schema.yaml에 맞춰 검사한다.
 
 schema.yaml(온톨로지)은 저장소가 소유하고, 이 스크립트는 aind 템플릿이 관리한다.
 검사 대상은 schema.yaml의 scope 폴더 아래 모든 .md 노트다.
 
-    python scripts/check_notes.py [저장소 경로]
+검사는 기계가 정확히 아는 것만 본다(ADR-0011). 종류는 다섯이고(CHECKS), 때마다
+도는 것이 다르다(WHEN). 글자 수, 줄 수, 예시 개수, 말투는 보지 않는다.
 
-어긋난 곳을 "파일: 이유" 형식으로 출력하고, 하나라도 있으면 1로 끝낸다.
+    python scripts/check_notes.py [저장소 경로]
+        전부. 어긋나면 1
+    python scripts/check_notes.py --changed 파일...
+        ship: 바뀐 노트의 머리 정보. 어긋나면 1(막는다)
+    python scripts/check_notes.py --note 파일
+        쓸 때: 그 노트 하나의 머리 정보, 제목, 링크. 늘 0(알려만 준다)
+    python scripts/check_notes.py --daily [--report 파일]
+        하루 한 번: 저장소 전체의 링크, 이름 중복, 용어
+
+어긋난 곳을 "파일: 이유" 형식으로 출력한다.
 
 schema.yaml이 쓸 수 있는 규칙:
     fields.<필드>.kind          enum, date, list, links, url, text, texts
@@ -24,15 +34,37 @@ from __future__ import annotations
 import datetime
 import re
 import sys
+import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import yaml
 
+# LibYAML이 있으면 C 구현이 빠르다. 없는 환경에서는 같은 규칙의 SafeLoader로 돌아간다.
+LOADER = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+
 KINDS = {"enum", "date", "list", "links", "url", "text", "texts"}
 WIKILINK = re.compile(r"^\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]$")
 IGNORED_DIRS = {".git", ".obsidian", ".trash", "private", "node_modules"}
+TITLE = re.compile(r"^# (.+?)\s*$", re.M)
+BODY_LINK = re.compile(r"(?<!!)\[\[([^\]|#]+)(?:#[^\]|]*)?(?:\|[^\]]*)?\]\]")
+CODE = re.compile(r"```.*?```|`[^`\n]*`", re.S)
+
+# 검사 종류는 다섯까지다. 하나를 넣으면 하나를 뺀다(ADR-0011).
+CHECKS = {
+    "머리 정보": "schema.yaml의 필드 규칙",
+    "제목": "본문 첫 '# 제목'이 파일 이름과 같다",
+    "링크": "본문 [[링크]]가 있는 노트를 가리킨다, 위계 순환이 없다",
+    "이름 중복": "노트 이름과 unique_labels가 두 노트에 걸리지 않는다",
+    "용어": "같은 뜻의 다른 이름(unique_labels)으로 링크하지 않는다",
+}
+WHEN = {
+    "ship": ("머리 정보",),
+    "write": ("머리 정보", "제목", "링크"),
+    "daily": ("링크", "이름 중복", "용어"),
+}
+LIMITS = {"write": 1.0, "ship": 10.0}
 
 
 @dataclass
@@ -44,6 +76,7 @@ class Note:
     meta: dict[str, Any] | None
     error: str | None = None
     links: dict[str, list[str]] = field(default_factory=dict)
+    body: str = ""
 
 
 def load_schema(root: Path) -> tuple[dict[str, Any] | None, list[str]]:
@@ -59,7 +92,7 @@ def load_schema(root: Path) -> tuple[dict[str, Any] | None, list[str]]:
     if not path.is_file():
         return None, ["schema.yaml: 파일 없음"]
     try:
-        schema = yaml.safe_load(path.read_text(encoding="utf-8")) or {}
+        schema = yaml.load(path.read_text(encoding="utf-8"), Loader=LOADER) or {}
     except yaml.YAMLError as exc:
         return None, [f"schema.yaml: YAML 오류 {exc}"]
 
@@ -151,8 +184,17 @@ def front_matter(text: str) -> dict[str, Any] | None:
     parts = text.split("---\n", 2)
     if len(parts) < 3:
         return None
-    data = yaml.safe_load(parts[1])
+    data = yaml.load(parts[1], Loader=LOADER)
     return data if isinstance(data, dict) else {}
+
+
+def body_of(text: str) -> str:
+    """머리 정보를 뺀 본문."""
+    if text.startswith("---\n"):
+        parts = text.split("---\n", 2)
+        if len(parts) == 3:
+            return parts[2]
+    return text
 
 
 def load_notes(root: Path, scope: list[str]) -> dict[str, Note]:
@@ -164,9 +206,10 @@ def load_notes(root: Path, scope: list[str]) -> dict[str, Note]:
             continue
         folder = parts[0] if len(parts) > 1 and parts[0] in scope else None
         rel = path.relative_to(root).as_posix()
+        text = path.read_text(encoding="utf-8")
         try:
-            meta = front_matter(path.read_text(encoding="utf-8"))
-            notes[path.stem] = Note(rel, folder, meta)
+            meta = front_matter(text)
+            notes[path.stem] = Note(rel, folder, meta, body=body_of(text))
         except yaml.YAMLError:
             notes[path.stem] = Note(rel, folder, None, "머리 정보 YAML 오류")
     return notes
@@ -362,29 +405,149 @@ def find_label_clashes(notes: dict[str, Note], keys: list[str]) -> list[str]:
     return errs
 
 
-def check(root: Path) -> list[str]:
-    """저장소 전체를 검사해 "파일: 이유" 목록을 돌려준다."""
+def check_title(name: str, note: Note) -> list[str]:
+    """본문 첫 '# 제목'이 파일 이름과 같은지 본다."""
+    m = TITLE.search(CODE.sub("", note.body))
+    if m is None:
+        return [f"제목: 본문에 '# {name}' 제목이 없음"]
+    if m.group(1) != name:
+        return [f"제목: '# {m.group(1)}'가 파일 이름 '{name}'과 다름"]
+    return []
+
+
+def body_links(note: Note) -> list[str]:
+    """본문의 [[링크]]가 가리키는 이름. 그림 넣기(![[...]])와 코드 안은 뺀다."""
+    return [m.group(1).strip() for m in BODY_LINK.finditer(CODE.sub("", note.body))]
+
+
+def alt_owners(notes: dict[str, Note], keys: list[str]) -> dict[str, str]:
+    """다른 이름(keys 필드) → 그 이름을 가진 노트."""
+    owners: dict[str, str] = {}
+    for name, note in sorted(notes.items()):
+        for k in keys:
+            value = (note.meta or {}).get(k)
+            if isinstance(value, list):
+                for label in value:
+                    if isinstance(label, str):
+                        owners.setdefault(label_key(label), name)
+    return owners
+
+
+def check_body_links(
+    note: Note, notes: dict[str, Note], alts: dict[str, str], kinds: tuple[str, ...]
+) -> list[str]:
+    """본문 링크 검사. 없는 노트면 링크, 다른 이름이면 용어."""
+    errs: list[str] = []
+    for target in body_links(note):
+        if target in notes:
+            continue
+        owner = alts.get(label_key(target))
+        if owner is None and "링크" in kinds:
+            errs.append(f"링크: 없는 노트를 가리킴 [[{target}]]")
+        elif owner is not None and "용어" in kinds:
+            errs.append(f"용어: [[{target}]]는 {owner}의 다른 이름. [[{owner}]]로 쓴다")
+    return errs
+
+
+def check(
+    root: Path,
+    kinds: tuple[str, ...] = tuple(CHECKS),
+    only: set[str] | None = None,
+) -> list[str]:
+    """검사해 "파일: 이유" 목록을 돌려준다.
+
+    Args:
+        root: 저장소 최상위 경로.
+        kinds: 돌릴 검사 종류(CHECKS의 이름).
+        only: 이 경로(저장소 기준)의 노트만 본다. None이면 전부. 저장소 전체를
+            봐야 하는 검사(위계 순환, 이름 중복)는 None일 때만 돈다.
+
+    Returns:
+        이유 목록. 문제가 없으면 빈 목록.
+    """
     schema, errs = load_schema(root)
     if schema is None:
         return errs
     notes = load_notes(root, schema["scope"])
-    for note in notes.values():
-        if note.folder is not None:
-            errs += [f"{note.rel}: {e}" for e in check_note(note, schema, notes)]
-    if schema.get("acyclic"):
+    alts = alt_owners(notes, schema.get("unique_labels") or [])
+    for name, note in notes.items():
+        if note.folder is None:
+            continue
+        # 머리 정보 검사가 링크 필드를 모은다. 위계 순환이 그것을 쓴다.
+        found = check_note(note, schema, notes)
+        if only is not None and note.rel not in only:
+            continue
+        if "머리 정보" in kinds:
+            errs += [f"{note.rel}: {e}" for e in found]
+        if "제목" in kinds:
+            errs += [f"{note.rel}: {e}" for e in check_title(name, note)]
+        if {"링크", "용어"} & set(kinds):
+            errs += [
+                f"{note.rel}: {e}" for e in check_body_links(note, notes, alts, kinds)
+            ]
+    if only is None and "링크" in kinds and schema.get("acyclic"):
         errs += find_cycles(notes, schema["acyclic"])
-    if schema.get("unique_labels") is not None:
+    if (
+        only is None
+        and "이름 중복" in kinds
+        and schema.get("unique_labels") is not None
+    ):
         errs += find_label_clashes(notes, schema["unique_labels"])
     return errs
 
 
+def slow_warning(when: str, seconds: float) -> str | None:
+    """상한(LIMITS)을 넘었으면 경고 한 줄. 실패로 보지 않는다(ADR-0011)."""
+    limit = LIMITS.get(when)
+    if limit is None or seconds <= limit:
+        return None
+    return (
+        f"경고: {when} 검사가 {seconds:.1f}초 걸렸다(상한 {limit:g}초). "
+        "ADR-0011의 되돌리는 조건을 본다."
+    )
+
+
+def report(errs: list[str]) -> str:
+    """하루 한 번 검사 결과를 이슈 본문으로."""
+    if not errs:
+        return "노트 배경 검사: 문제 없음.\n"
+    lines = [
+        f"노트 배경 검사: {len(errs)}건. 검사 종류는 {', '.join(WHEN['daily'])}.",
+        "",
+    ]
+    return "\n".join([*lines, *[f"- {e}" for e in errs]]) + "\n"
+
+
 def main(argv: list[str]) -> int:
     """명령줄 진입점."""
-    root = Path(argv[1]) if len(argv) > 1 else Path()
+    args = argv[1:]
     sys.setrecursionlimit(10000)
-    errs = check(root)
+    mode = args.pop(0) if args and args[0].startswith("--") else "--all"
+    start = time.perf_counter()
+    if mode == "--changed":
+        files = {Path(a).as_posix() for a in args}
+        # 스키마가 바뀌면 모든 노트의 머리 정보가 달라질 수 있다.
+        only = None if "schema.yaml" in files else files
+        errs, when = check(Path(), WHEN["ship"], only), "ship"
+    elif mode == "--note" and len(args) == 1:
+        errs, when = check(Path(), WHEN["write"], {Path(args[0]).as_posix()}), "write"
+    elif mode == "--daily":
+        errs, when = check(Path(), WHEN["daily"]), "daily"
+        if args[:1] == ["--report"] and len(args) == 2:
+            Path(args[1]).write_text(report(errs), encoding="utf-8")
+    elif mode == "--all" and len(args) <= 1:
+        errs, when = check(Path(args[0]) if args else Path()), "all"
+    else:
+        print(
+            "쓰는 법: check_notes.py [경로] | --changed 파일... | --note 파일 | --daily"
+        )
+        return 2
     for e in errs:
         print(e)
+    if warn := slow_warning(when, time.perf_counter() - start):
+        print(warn)
+    if when == "write":
+        return 0
     if errs:
         print(f"\n노트 검사 실패 {len(errs)}건. 규칙은 schema.yaml에 있다.")
     return 1 if errs else 0

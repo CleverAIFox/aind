@@ -177,14 +177,14 @@ def test_source_url_must_be_https(checker: ModuleType, vault: Path) -> None:
 
 
 def test_note_in_wrong_folder(checker: ModuleType, vault: Path) -> None:
-    write(vault, "10-areas/결정 사본.md", DECISION)
+    write(vault, "10-areas/결정 사본.md", DECISION.replace("# 결정", "# 결정 사본"))
     assert checker.check(vault) == [
         "10-areas/결정 사본.md: type: decision 노트는 40-decisions에 있어야 함"
     ]
 
 
 def test_missing_front_matter(checker: ModuleType, vault: Path) -> None:
-    write(vault, "10-areas/빈 노트.md", "# 머리 정보 없음\n")
+    write(vault, "10-areas/빈 노트.md", "# 빈 노트\n")
     assert checker.check(vault) == ["10-areas/빈 노트.md: 머리 정보(--- 블록) 없음"]
 
 
@@ -241,7 +241,7 @@ def test_cli_exit_code(generated: Path, vault: Path) -> None:
     script = generated / "scripts" / "check_notes.py"
     ok = subprocess.run(["python", script, vault], capture_output=True, text=True)
     assert ok.returncode == 0, ok.stdout
-    write(vault, "10-areas/빈 노트.md", "# 없음\n")
+    write(vault, "10-areas/빈 노트.md", "# 빈 노트\n")
     bad = subprocess.run(["python", script, vault], capture_output=True, text=True)
     assert bad.returncode == 1
     assert "노트 검사 실패 1건" in bad.stdout
@@ -295,6 +295,7 @@ def concept(name: str, broader: str = "", source: str = "공개 자료") -> str:
     return (
         f"---\ntype: concept\ncreated: 2026-12-20\nalt_labels: [{name}약어]\n"
         f'definition: {name}의 정의\n{up}derives_from: ["[[{source}]]"]\n---\n'
+        f"# {name}\n"
     )
 
 
@@ -306,12 +307,12 @@ def ko(tmp_path: Path) -> Path:
         tmp_path,
         "60-sources/공개 자료.md",
         "---\ntype: source\ncreated: 2026-12-20\naccess: public\n"
-        "url: https://example.org/\n---\n",
+        "url: https://example.org/\n---\n# 공개 자료\n",
     )
     write(
         tmp_path,
         "60-sources/교안.md",
-        "---\ntype: source\ncreated: 2026-12-20\naccess: private\n---\n",
+        "---\ntype: source\ncreated: 2026-12-20\naccess: private\n---\n# 교안\n",
     )
     write(tmp_path, "30-concepts/시험.md", concept("시험"))
     write(tmp_path, "30-concepts/단위 시험.md", concept("단위 시험", "시험"))
@@ -341,7 +342,7 @@ def test_required_if_public_source_needs_url(checker: ModuleType, ko: Path) -> N
     write(
         ko,
         "60-sources/공개 자료.md",
-        "---\ntype: source\ncreated: 2026-12-20\naccess: public\n---\n",
+        "---\ntype: source\ncreated: 2026-12-20\naccess: public\n---\n# 공개 자료\n",
     )
     assert checker.check(ko) == ["60-sources/공개 자료.md: url: 필수 필드가 비었음"]
 
@@ -445,3 +446,187 @@ def test_unique_labels_must_be_texts(checker: ModuleType, ko: Path) -> None:
         encoding="utf-8",
     )
     assert any("unique_labels 필드 definition" in e for e in checker.check(ko))
+
+
+# ADR-0011: 검사 종류, 때, YAML 로더, 시간 상한
+
+
+def load_checker(generated: Path, name: str) -> ModuleType:
+    """생성된 검사기를 새 이름으로 다시 불러온다."""
+    path = generated / "scripts" / "check_notes.py"
+    spec = importlib.util.spec_from_file_location(name, path)
+    assert spec and spec.loader
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_at_most_five_check_kinds(checker: ModuleType) -> None:
+    """검사 종류는 다섯까지이고, 때마다 도는 검사는 그 안에서 고른다."""
+    assert len(checker.CHECKS) <= 5
+    for kinds in checker.WHEN.values():
+        assert set(kinds) <= set(checker.CHECKS)
+    assert checker.WHEN["ship"] == ("머리 정보",)
+    assert checker.WHEN["write"] == ("머리 정보", "제목", "링크")
+    assert checker.WHEN["daily"] == ("링크", "이름 중복", "용어")
+
+
+def test_uses_csafeloader_when_available(checker: ModuleType) -> None:
+    """LibYAML이 있으면 CSafeLoader를 쓴다."""
+    import yaml
+
+    expected = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+    assert checker.LOADER is expected
+
+
+def test_same_result_without_libyaml(
+    generated: Path, ko: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """CSafeLoader가 없는 환경(가짜로 지움)에서도 SafeLoader로 같은 결과를 낸다."""
+    import yaml
+
+    write(ko, "30-concepts/시험.md", concept("시험").replace("2026-12-20", "어제"))
+    with_c = load_checker(generated, "check_notes_c").check(ko)
+    monkeypatch.delattr(yaml, "CSafeLoader", raising=False)
+    plain = load_checker(generated, "check_notes_plain")
+    assert plain.LOADER is yaml.SafeLoader
+    assert plain.check(ko) == with_c
+    assert any("YYYY-MM-DD" in e for e in with_c)
+
+
+@pytest.mark.parametrize(
+    ("body", "reason"),
+    [
+        ("# 다른 제목\n", "제목: '# 다른 제목'가 파일 이름 '시험'과 다름"),
+        ("본문만\n", "제목: 본문에 '# 시험' 제목이 없음"),
+        ("```\n# 시험\n```\n", "제목: 본문에 '# 시험' 제목이 없음"),
+    ],
+)
+def test_title_must_match_file_name(
+    checker: ModuleType, ko: Path, body: str, reason: str
+) -> None:
+    """본문 첫 '# 제목'이 파일 이름과 같아야 한다(코드 안의 #은 제목이 아니다)."""
+    write(ko, "30-concepts/시험.md", concept("시험").replace("# 시험\n", body))
+    assert checker.check(ko) == [f"30-concepts/시험.md: {reason}"]
+
+
+def test_body_links(checker: ModuleType, ko: Path) -> None:
+    """없는 노트는 링크, 다른 이름(alt_labels)은 용어. 그림 넣기와 코드 안은 뺀다."""
+    body = (
+        "# 시험\n[[단위 시험]] [[단위 시험|별칭]] [[단위 시험#절]] ![[그림.png]]\n"
+        "`[[코드 안]]`\n[[없는 노트]] [[단위 시험약어]]\n"
+    )
+    write(ko, "30-concepts/시험.md", concept("시험").replace("# 시험\n", body))
+    assert checker.check(ko) == [
+        "30-concepts/시험.md: 링크: 없는 노트를 가리킴 [[없는 노트]]",
+        "30-concepts/시험.md: 용어: [[단위 시험약어]]는 단위 시험의 다른 이름. "
+        "[[단위 시험]]로 쓴다",
+    ]
+    write_kinds = checker.WHEN["write"]
+    assert checker.check(ko, write_kinds) == [
+        "30-concepts/시험.md: 링크: 없는 노트를 가리킴 [[없는 노트]]"
+    ]
+
+
+def run_cli(generated: Path, cwd: Path, *args: str) -> subprocess.CompletedProcess:
+    """생성된 검사기를 명령줄로 돌린다."""
+    script = generated / "scripts" / "check_notes.py"
+    return subprocess.run(
+        [sys.executable, str(script), *args], cwd=cwd, capture_output=True, text=True
+    )
+
+
+def test_changed_mode_checks_only_changed_front_matter(
+    generated: Path, ko: Path
+) -> None:
+    """ship: 바뀐 노트의 머리 정보만 막는다.
+
+    다른 노트의 문제와 본문 링크는 보지 않는다.
+    """
+    write(ko, "30-concepts/깨진.md", "---\ntype: concept\n---\n# 깨진\n[[없음]]\n")
+    write(ko, "30-concepts/시험.md", concept("시험") + "[[없는 노트]]\n")
+    ok = run_cli(generated, ko, "--changed", "30-concepts/시험.md", "README.md")
+    assert ok.returncode == 0, ok.stdout
+    bad = run_cli(generated, ko, "--changed", "30-concepts/깨진.md")
+    assert bad.returncode == 1
+    assert "30-concepts/깨진.md: definition: 필수 필드가 비었음" in bad.stdout
+    assert "링크" not in bad.stdout
+    schema = run_cli(generated, ko, "--changed", "schema.yaml")
+    assert schema.returncode == 1
+    assert "깨진.md" in schema.stdout
+
+
+def test_note_mode_only_tells(generated: Path, ko: Path) -> None:
+    """쓸 때: 그 노트 하나의 머리 정보·제목·링크를 알려 주고 늘 0으로 끝난다."""
+    write(ko, "30-concepts/새 노트.md", "---\ntype: concept\n---\n# 새\n[[없음]]\n")
+    write(ko, "30-concepts/다른.md", "---\ntype: concept\n---\n# 다른\n")
+    res = run_cli(generated, ko, "--note", "30-concepts/새 노트.md")
+    assert res.returncode == 0
+    assert "새 노트.md: definition: 필수 필드가 비었음" in res.stdout
+    assert "새 노트.md: 제목: '# 새'가 파일 이름 '새 노트'과 다름" in res.stdout
+    assert "새 노트.md: 링크: 없는 노트를 가리킴 [[없음]]" in res.stdout
+    assert "다른.md" not in res.stdout
+
+
+def test_daily_mode_writes_report(generated: Path, ko: Path, tmp_path: Path) -> None:
+    """하루 한 번: 링크·이름 중복·용어를 보고서로 쓴다. 머리 정보는 보지 않는다."""
+    out = tmp_path / "report.md"
+    clean = run_cli(generated, ko, "--daily", "--report", str(out))
+    assert clean.returncode == 0
+    assert out.read_text("utf-8") == "노트 배경 검사: 문제 없음.\n"
+    write(ko, "30-concepts/시험.md", concept("시험") + "[[없는 노트]]\n")
+    write(ko, "30-concepts/깨진.md", "---\ntype: concept\n---\n# 깨진\n")
+    bad = run_cli(generated, ko, "--daily", "--report", str(out))
+    assert bad.returncode == 1
+    text = out.read_text("utf-8")
+    assert "- 30-concepts/시험.md: 링크: 없는 노트를 가리킴 [[없는 노트]]" in text
+    assert "깨진.md" not in text
+
+
+def test_usage(generated: Path, ko: Path) -> None:
+    """모르는 방식은 쓰는 법을 내고 2."""
+    assert run_cli(generated, ko, "--nope").returncode == 2
+    assert run_cli(generated, ko, "--note").returncode == 2
+
+
+def test_slow_warning(checker: ModuleType) -> None:
+    """상한을 넘으면 실패가 아니라 경고 한 줄(쓸 때 1초, CI 10초)."""
+    assert checker.slow_warning("write", 0.5) is None
+    assert "상한 1초" in checker.slow_warning("write", 1.5)
+    assert "상한 10초" in checker.slow_warning("ship", 11)
+    assert checker.slow_warning("daily", 99) is None
+
+
+def test_write_check_is_fast(generated: Path, ko: Path) -> None:
+    """노트 1000개에서도 쓸 때 검사가 1초 상한 경고 없이 끝난다."""
+    for i in range(1000):
+        write(ko, f"30-concepts/개념 {i}.md", concept(f"개념 {i}", "시험"))
+    res = run_cli(generated, ko, "--note", "30-concepts/개념 1.md")
+    assert res.returncode == 0
+    assert "경고" not in res.stdout, res.stdout
+
+
+def test_hook_and_daily_workflow(generated: Path) -> None:
+    """훅은 바뀐 파일만 넘기고, 하루 한 번 워크플로가 이슈 하나를 갱신한다."""
+    import yaml
+
+    config = yaml.safe_load((generated / ".pre-commit-config.yaml").read_text())
+    hook = next(
+        h for r in config["repos"] for h in r["hooks"] if h["id"] == "check-notes"
+    )
+    assert hook["entry"] == "python scripts/check_notes.py --changed"
+    assert hook.get("pass_filenames", True) is True
+    wf_path = generated / ".github/workflows/notes-daily.yml"
+    wf = yaml.safe_load(wf_path.read_text("utf-8"))
+    assert wf[True]["schedule"] and "workflow_dispatch" in wf[True]
+    assert wf["permissions"] == {
+        "contents": "read",
+        "issues": "write",
+        "actions": "read",
+    }
+    text = wf_path.read_text("utf-8")
+    assert "check_notes.py --daily --report report.md" in text
+    assert '"$last" == "$GITHUB_SHA"' in text
+    for cmd in ("gh issue close", "gh issue edit", "gh issue create"):
+        assert cmd in text

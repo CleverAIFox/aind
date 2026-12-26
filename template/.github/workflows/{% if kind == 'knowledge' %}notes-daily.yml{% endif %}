@@ -1,0 +1,61 @@
+# 하루 한 번 노트 배경 검사(ADR-0011): 저장소 전체의 링크, 이름 중복, 용어.
+# 막지 않는다. 결과로 이슈 하나("노트 배경 검사")를 갱신하고, 깨끗하면 닫는다.
+# main이 지난 성공 실행 뒤 바뀌지 않았으면 검사를 건너뛴다(손으로 돌리면 늘 검사).
+name: notes-daily
+on:
+  schedule:
+    - cron: "0 18 * * *" # 매일 03:00 KST
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+  actions: read
+concurrency:
+  group: notes-daily
+  cancel-in-progress: false
+env:
+  TITLE: 노트 배경 검사
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    steps:
+      - id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow notes-daily.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" && "$last" == "$GITHUB_SHA" ]]; then
+            echo "main이 지난 실행($last) 뒤 바뀌지 않아 건너뛴다."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.changed.outputs.run == 'true'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - if: steps.changed.outputs.run == 'true'
+        id: check
+        run: |
+          if uv run --no-project --with pyyaml==6.0.5 python scripts/check_notes.py --daily --report report.md; then
+            echo "clean=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "clean=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CLEAN: ${{ steps.check.outputs.clean }}
+        run: |
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
+          if [[ "$CLEAN" == "true" ]]; then
+            if [[ -n "$open" ]]; then
+              gh issue close "$open" -R "$GITHUB_REPOSITORY" --comment "$(cat report.md)"
+            fi
+          elif [[ -n "$open" ]]; then
+            gh issue edit "$open" -R "$GITHUB_REPOSITORY" --body-file report.md
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+          fi

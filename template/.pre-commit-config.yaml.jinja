@@ -50,14 +50,15 @@ repos:
 {%- if kind == 'knowledge' %}
   - repo: local
     hooks:
-      # 노트 머리 정보를 schema.yaml(온톨로지)에 맞춰 검사한다.
+      # 바뀐 노트의 머리 정보만 schema.yaml(온톨로지)에 맞춰 검사하고 막는다(ADR-0011).
+      # schema.yaml이 바뀌면 모든 노트를 본다. 링크·이름 중복·용어는 하루 한 번 배경 검사(notes-daily).
       - id: check-notes
-        name: check notes against schema.yaml
-        entry: python scripts/check_notes.py
+        name: check changed notes against schema.yaml
+        entry: python scripts/check_notes.py --changed
         language: python
         additional_dependencies: [pyyaml==6.0.5]
         files: (^schema\.yaml|\.md)$
-        pass_filenames: false
+        require_serial: true
 {%- endif %}
 {%- if 'python' in languages %}
   - repo: https://github.com/astral-sh/ruff-pre-commit
