@@ -261,7 +261,7 @@ def test_ship_refuses_env_secret(tmp_path: Path) -> None:
     subprocess.run([*git, "add", "-A"], check=True)
     subprocess.run(
         [*git, "-c", "user.name=t", "-c", "user.email=t@example.com"]
-        + ["commit", "-q", "--no-verify", "-m", "chore: 처음"],
+        + ["commit", "-q", "-m", "chore: 처음"],
         check=True,
     )
     (path / ".env").write_text("DB_PASSWORD=hunter2\n", encoding="utf-8")
