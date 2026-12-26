@@ -86,6 +86,10 @@ renovate repo="":
     gh workflow run renovate.yml -f repo="$1"
     @echo "진행: gh run list --workflow renovate.yml --limit 1"
 
+# aind와 하위 저장소(repos.txt)의 열린 PR, main의 실패한 검사, proposed ADR, 라벨 "사람" 이슈를 표 하나로. 읽기만 한다.
+status:
+    python3 scripts/status.py
+
 # 마일스톤(버전)을 만든다. 이미 있으면 그대로 둔다. 이슈 배정은 gh issue edit <번호> --milestone <버전>
 # 예: just milestone 0.8.0 "비밀값과 환경 재현"
 milestone version desc="":

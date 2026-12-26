@@ -23,6 +23,7 @@ gh api -X PATCH 'repos/{owner}/{repo}/code-scanning/default-setup' -f state=conf
 
 # 라벨
 gh label create task --color 0E8A16 --description "작업" --force
+gh label create 사람 --color FBCA04 --description "사람이 정할 일(just status가 모아 보여 준다)" --force
 gh label create bug --color D73A4A --description "버그" --force
 gh label create feature --color A2EEEF --description "기능" --force
 gh label create research --color D4C5F9 --description "조사" --force
