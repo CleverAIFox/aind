@@ -12,6 +12,7 @@ _skip_if_exists:
   - PROJECT.md
   - .gitignore
   - schema.yaml
+  - secrets.txt
 
 project_name:
   type: str
