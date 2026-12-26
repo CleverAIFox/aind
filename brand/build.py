@@ -7,9 +7,11 @@ import shutil
 import sys
 from pathlib import Path
 
-import cairosvg
+# cairosvg·Pillow는 aind 개발 의존성에 넣지 않는다(Pillow 13.0.0까지 고친 판이 없는 취약점, GHSA-rr9w-vmjp-9cg9).
+# 다시 만들 때만 uv run --with로 받는다. 그래서 pyright가 찾지 못하는 import는 이 두 줄만 넘긴다.
+import cairosvg  # pyright: ignore[reportMissingImports]
 from glyphs import glyphs
-from PIL import Image
+from PIL import Image  # pyright: ignore[reportMissingImports]
 
 HERE = Path(__file__).parent
 TOK = json.loads((HERE / "tokens.json").read_text(encoding="utf-8"))
