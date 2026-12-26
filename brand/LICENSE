@@ -1,0 +1,31 @@
+brand/ 라이선스
+
+로고와 캐릭터(logo/, icon/, glyphs.py, build.py)는 MIT에서 제외하고 모든 권리를 보유한다.
+Copyright (c) 2026 CleverAIFox. All rights reserved.
+이 파일들을 복제·수정·배포하려면 저작권자의 허락이 필요하다.
+
+tokens.json과 tokens.css는 MIT다.
+
+---
+
+MIT License (tokens.json, tokens.css)
+
+Copyright (c) 2026 CleverAIFox
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

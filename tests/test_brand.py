@@ -1,0 +1,137 @@
+"""여우 브랜드(brand/) 시험.
+
+``build.py``를 다시 돌려 ``tokens.css``와 SVG 로고가 커밋된 파일과 같은지, 색 대비가
+전부 통과하는지 본다. PNG·ICO는 cairo(시스템 라이브러리)가 있어야 그려지므로 여기서는
+만들지 않는다. cairosvg와 Pillow는 가짜 모듈로 바꿔 끼워 CI에서 몇 초 안에 끝난다.
+"""
+
+from __future__ import annotations
+
+import importlib
+import json
+import re
+import sys
+import time
+import types
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[1]
+BRAND = ROOT / "brand"
+
+
+@pytest.fixture(scope="module")
+def build() -> Iterator[types.ModuleType]:
+    """PNG 도구 없이 build.py를 불러온다."""
+    fake_pil = types.ModuleType("PIL")
+    fake_pil.Image = types.SimpleNamespace(Image=object)  # type: ignore[attr-defined]
+    saved = {k: sys.modules.get(k) for k in ("cairosvg", "PIL", "build", "glyphs")}
+    sys.modules["cairosvg"] = types.ModuleType("cairosvg")
+    sys.modules["PIL"] = fake_pil
+    sys.modules.pop("build", None)
+    sys.modules.pop("glyphs", None)
+    sys.path.insert(0, str(BRAND))
+    try:
+        yield importlib.import_module("build")
+    finally:
+        sys.path.remove(str(BRAND))
+        for k, v in saved.items():
+            if v is None:
+                sys.modules.pop(k, None)
+            else:
+                sys.modules[k] = v
+
+
+def test_contrast_all_pass(build: types.ModuleType) -> None:
+    """밝은 화면과 어두운 화면에서 모든 짝이 기준 대비를 넘는다."""
+    bad = []
+    for mode in build.MODES:
+        for a, b, need in build.CHECKS:
+            ratio = build.contrast(build.color(a, mode), build.color(b, mode))
+            if ratio < need:
+                bad.append(f"{mode} {a}/{b}: {ratio:.2f} < {need}")
+    assert not bad
+
+
+def test_tokens_css_is_generated(build: types.ModuleType) -> None:
+    """tokens.css는 tokens.json에서 다시 만든 것과 같다(손으로 고치지 않았다)."""
+    assert build.css() == (BRAND / "tokens.css").read_text("utf-8")
+
+
+def test_logos_are_generated(build: types.ModuleType) -> None:
+    """logo/의 SVG는 build.py가 만드는 것과 같고, 남거나 빠진 파일이 없다."""
+    expected = {"aind-bot.svg": build.bot()}
+    for mode in build.MODES:
+        expected[f"fox-face-{mode}.svg"] = build.small(mode)
+        for name in build.glyphs(build.FOX[mode]):
+            expected[f"{name}-{mode}.svg"] = build.full(name, mode)
+            expected[f"{name}-{mode}-happy.svg"] = build.full(name, mode, "happy")
+            expected[f"{name}-{mode}-mini.svg"] = build.mini(name, mode)
+    actual = {p.name: p.read_text("utf-8") for p in (BRAND / "logo").glob("*.svg")}
+    assert set(actual) == set(expected)
+    # build.py는 파일 끝에 줄바꿈 하나를 붙여 쓴다.
+    assert [n for n in expected if actual[n] != expected[n] + "\n"] == []
+
+
+def test_icons_exist_for_every_glyph(build: types.ModuleType) -> None:
+    """물건마다 앱 아이콘과 파비콘이 있다(PNG 내용은 cairo가 있어야 다시 그린다)."""
+    names = set(build.glyphs(build.FOX["dark"]))
+    want = {
+        f"{n}-{s}"
+        for n in names
+        for s in ("512.png", "192.png", "apple-touch.png", "favicon.ico")
+    }
+    want.add("aind-bot-1024.png")
+    assert {p.name for p in (BRAND / "icon").iterdir()} == want
+
+
+def test_no_text_below_15px() -> None:
+    """어두운 화면에서도 15px보다 작은 글씨가 없다(크기 토큰은 화면 모드와 무관)."""
+    sizes = json.loads((BRAND / "tokens.json").read_text("utf-8"))["size"]
+    small = {k: v for k, v in sizes.items() if float(v.removesuffix("px")) < 15}
+    assert small == {}
+
+
+def test_regeneration_is_fast(build: types.ModuleType) -> None:
+    """다시 만들기와 대비 검사가 CI 10초 상한 안에서 넉넉히 끝난다."""
+    start = time.perf_counter()
+    build.css()
+    for mode in build.MODES:
+        for name in build.glyphs(build.FOX[mode]):
+            build.full(name, mode)
+            build.mini(name, mode)
+    assert time.perf_counter() - start < 2
+
+
+def test_license_split_is_visible() -> None:
+    """로고와 캐릭터는 MIT에서 빠지고, 그 예외가 brand/와 루트 양쪽에서 보인다."""
+    brand_license = (BRAND / "LICENSE").read_text("utf-8")
+    for part in ("logo", "icon", "glyphs.py", "build.py", "tokens.json", "tokens.css"):
+        assert part in brand_license
+    assert "모든 권리를 보유한다" in brand_license
+    readme = (ROOT / "README.md").read_text("utf-8")
+    notice = (ROOT / "NOTICE").read_text("utf-8")
+    for text in (readme, notice):
+        assert "brand/LICENSE" in text
+
+
+def test_brand_readme_rules() -> None:
+    """저작권 한 줄, ® 없음, 다크 모드는 OS 설정을 따름, 15px 하한."""
+    readme = (BRAND / "README.md").read_text("utf-8")
+    assert "© 2026 CleverAIFox" in readme
+    assert "®" not in readme
+    assert "OS 설정을 따른다" in readme
+    assert "15px" in readme
+
+
+def test_root_readme_shows_fox_per_scheme() -> None:
+    """루트 README 맨 위에 밝은·어두운 화면별 aind 여우가 있고, 그 파일이 있다."""
+    readme = (ROOT / "README.md").read_text("utf-8")
+    head = readme.split("\n## ", 1)[0]
+    assert '<source media="(prefers-color-scheme: dark)"' in head
+    paths = re.findall(r'(?:srcset|src)="([^"]+)"', head)
+    assert "brand/logo/aind-dark.svg" in paths
+    assert "brand/logo/aind-light.svg" in paths
+    assert all((ROOT / p).is_file() for p in paths)
