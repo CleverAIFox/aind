@@ -846,6 +846,23 @@ SHIP_ONLY_RULE = (
 )
 
 
+WRITING_STYLE_RULES = [
+    "## 기록 문체",
+    "대화의 구어체를 그대로 옮기지 않는다. 결정과 이유를 문서체로 쓴다.",
+    '"사용자 지시", "사용자 승인"으로 적는다.',
+    "직접 인용은 판결문, 법 조문처럼 글자 그대로가 중요한 원문에만 쓴다.",
+]
+
+
+def test_agents_has_writing_style(repo: tuple[Path, dict]) -> None:
+    """생성된 AGENTS.md와 aind 자신의 AGENTS.md가 기록 문체 규칙을 둔다."""
+    path, _ = repo
+    for agents in (path / "AGENTS.md", ROOT / "AGENTS.md"):
+        text = agents.read_text("utf-8")
+        for rule in WRITING_STYLE_RULES:
+            assert rule in text, (agents, rule)
+
+
 def test_aind_agents_has_ship_only_rule() -> None:
     """aind 자신의 AGENTS.md도 같은 줄을 두고 옛 문구가 없다."""
     agents = (ROOT / "AGENTS.md").read_text("utf-8")
