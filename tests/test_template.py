@@ -1247,8 +1247,14 @@ exit 0
 """
 
 
-def run_new(tmp_path: Path, dashboards: str) -> tuple[int, str, str, Path]:
-    """가짜 gh로 just new를 돌린다. 템플릿은 이 저장소의 HEAD."""
+def run_new(
+    tmp_path: Path, dashboards: str, listed: str = "CleverAIFox/vault ~/dev/vault\n"
+) -> tuple[int, str, str, Path]:
+    """가짜 gh로 just new를 돌린다. 템플릿은 이 저장소의 HEAD.
+
+    저장소 목록은 tmp_path/repos.txt(내용 listed)라 진짜 repos.txt를 고치지 않는다.
+    """
+    (tmp_path / "repos.txt").write_text(listed, "utf-8")
     bin_dir = tmp_path / "bin"
     bin_dir.mkdir()
     (bin_dir / "gh").write_text(NEW_GH, "utf-8")
@@ -1262,6 +1268,7 @@ def run_new(tmp_path: Path, dashboards: str) -> tuple[int, str, str, Path]:
         "GH_LOG": str(log),
         "GH_DASHBOARDS": dashboards,
         "AIND_TEMPLATE": str(ROOT),
+        "AIND_REPOS": str(tmp_path / "repos.txt"),
     }
     result = subprocess.run(
         [
@@ -1296,6 +1303,27 @@ def test_warmstart_runs_every_step(tmp_path: Path) -> None:
     assert "웜스타트 완료: tester/fresh" in out
     hooks = dst / ".git/hooks/pre-commit"
     assert hooks.is_file(), "just setup이 훅을 설치하지 않았다"
+    listed = (tmp_path / "repos.txt").read_text("utf-8")
+    assert listed == f"CleverAIFox/vault ~/dev/vault\ntester/fresh {dst.resolve()}\n"
+
+
+@pytest.mark.slow
+def test_warmstart_does_not_list_twice(tmp_path: Path) -> None:
+    """repos.txt에 이미 있는 이름이면 더하지 않는다."""
+    listed = "tester/fresh ~/dev/fresh\n"
+    code, out, _, _ = run_new(tmp_path, "1", listed)
+    assert code == 0, out
+    assert "repos.txt에 이미 있음: tester/fresh" in out
+    assert (tmp_path / "repos.txt").read_text("utf-8") == listed
+
+
+def test_warmstart_adds_to_repos_after_create() -> None:
+    """just new는 GitHub 저장소를 만든 바로 뒤에 repos.txt에 더한다."""
+    justfile = (ROOT / "justfile").read_text("utf-8")
+    recipe = justfile.split("\nnew name dir", 1)[1].split("\n\n", 1)[0]
+    create = recipe.index('gh repo create "$repo"')
+    add = recipe.index('scripts/repos.py" add "$repo" "$dir"')
+    assert create < add < recipe.index("just setup")
 
 
 @pytest.mark.slow

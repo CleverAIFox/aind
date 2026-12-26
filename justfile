@@ -124,11 +124,14 @@ new name dir *copier_args:
     echo "1/6 템플릿으로 생성: $src → $dir"
     uvx copier copy "$src" "$dir" --data project_name="$name" --data owner="$owner" "$@"
     cd "$dir"
+    dir=$(pwd)
     echo "2/6 첫 커밋과 GitHub 저장소($repo, 공개)"
     git init -q -b main
     git add -A
     git commit -q -m "chore: aind 템플릿으로 생성"
     gh repo create "$repo" --public --source . --push
+    # 만든 뒤 바로 목록에 넣는다(뒤 단계가 실패해도 남는다). 같은 이름이 있으면 넣지 않는다.
+    python3 "{{justfile_directory()}}/scripts/repos.py" add "$repo" "$dir"
     echo "3/6 just setup"
     just setup
     echo "4/6 GitHub 설정(병합 방식, 보안, 라벨, 룰셋)"

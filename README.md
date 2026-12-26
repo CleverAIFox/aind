@@ -27,7 +27,7 @@ Renovate는 Mend 앱이 아니라 이 저장소의 `renovate` 워크플로가 �
 
 ### 새 저장소 만들기
 
-aind 저장소에서 `just new <이름> <폴더>`가 아래 단계를 한 번에 한다: 생성, 첫 커밋과 GitHub 저장소(공개), `just setup`, 설정 스크립트, AIND-Bot에 저장소 추가(화면에서 한 번 누름), Renovate 첫 실행, Renovate가 새 저장소를 봤는지(대시보드 이슈) 확인. 예: `just new maat ~/dev/maat`. 손으로 할 때는 아래와 같다.
+aind 저장소에서 `just new <이름> <폴더>`가 아래 단계를 한 번에 한다: 생성, 첫 커밋과 GitHub 저장소(공개), `repos.txt`에 추가(같은 이름이 있으면 넣지 않음, 바뀐 `repos.txt`는 `just ship`으로 올림), `just setup`, 설정 스크립트, AIND-Bot에 저장소 추가(화면에서 한 번 누름), Renovate 첫 실행, Renovate가 새 저장소를 봤는지(대시보드 이슈) 확인. 예: `just new maat ~/dev/maat`. 손으로 할 때는 아래와 같다.
 
 템플릿 주소는 `gh:` 줄임 주소가 아니라 전체 https 주소로 적는다. 생성 시 주소가 `.copier-answers.yml`에 기록되는데, Renovate는 줄임 주소로는 새 버전 태그를 찾지 못한다.
 
@@ -87,7 +87,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 | `licenses/` | 템플릿이 불러 쓰는 라이선스 원문 |
 | `brand/` | 여우 브랜드: 토큰(`tokens.json` 원본, `tokens.css` 생성물), 로고, 아이콘. 라이선스가 따로다(`brand/LICENSE`) |
 | `tests/` | 조합별 생성 시험 |
-| `repos.txt` | 하위 저장소 목록(GitHub 이름과 로컬 경로). `just release`와 `just status`가 읽는다 |
+| `repos.txt` | 하위 저장소 목록(GitHub 이름과 로컬 경로). `just new`가 더하고, `just release`와 `just status`가 읽는다 |
 | `scripts/` | aind 자신만 쓰는 스크립트(릴리스 이어 달리기 등). 템플릿이 퍼뜨리는 스크립트는 `template/scripts/` |
 
 ### 층
