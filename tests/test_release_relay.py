@@ -112,7 +112,9 @@ def make_downstream(
     git(work, "commit", "-q", "-m", "init")
     remote = tmp / "remotes" / f"{name}.git"
     remote.parent.mkdir(parents=True, exist_ok=True)
-    subprocess.run(["git", "init", "-q", "--bare", str(remote)], check=True)
+    subprocess.run(
+        ["git", "init", "-q", "--bare", "-b", "main", str(remote)], check=True
+    )
     git(work, "push", "-q", str(remote), "main")
     if branch:
         git(work, "push", "-q", str(remote), f"main:refs/heads/{branch}")
