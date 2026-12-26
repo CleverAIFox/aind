@@ -87,6 +87,8 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 | `licenses/` | 템플릿이 불러 쓰는 라이선스 원문 |
 | `brand/` | 여우 브랜드: 토큰(`tokens.json` 원본, `tokens.css` 생성물), 로고, 아이콘. 라이선스가 따로다(`brand/LICENSE`) |
 | `tests/` | 조합별 생성 시험 |
+| `repos.txt` | 하위 저장소 목록(GitHub 이름과 로컬 경로). `just release`와 `just status`가 읽는다 |
+| `scripts/` | aind 자신만 쓰는 스크립트(릴리스 이어 달리기 등). 템플릿이 퍼뜨리는 스크립트는 `template/scripts/` |
 
 ### 층
 
@@ -122,7 +124,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 0.x 동안은 안정 전이라, 주 번호를 올릴 변경도 부 번호로 올린다. 1.0.0은 볼트와 마아트에 적용해 검증한 뒤에 낸다.
 
-`just release <버전>`이 태그와 GitHub Release를 함께 만든다. 열린 작업 PR(`work/` 브랜치)이 있으면 필수 검사와 자동 병합을 기다린 뒤 태그를 붙이고, 검사가 실패하거나 자동 병합이 꺼져 있거나 PR이 닫히면 태그 없이 멈춘다. 릴리스 뒤에는 그 릴리스로 시작된 Renovate 실행을 끝날 때까지 지켜보고, 실행이 실패하면 실패로 끝난다. 릴리스 노트는 지난 버전 이후 병합된 PR 제목으로 자동 작성되므로, 버전별 변경은 [Releases](https://github.com/CleverAIFox/aind/releases)에서 본다.
+`just release <버전>`이 태그와 GitHub Release를 함께 만든다. 열린 작업 PR(`work/` 브랜치)이 있으면 필수 검사와 자동 병합을 기다린 뒤 태그를 붙이고, 검사가 실패하거나 자동 병합이 꺼져 있거나 PR이 닫히면 태그 없이 멈춘다. 태그를 붙이기 전에 `repos.txt`의 하위 저장소를 임시 폴더에 클론해 갱신 예행연습을 하고(충돌 표시, `.rej`, 사라진 레시피, pre-commit, 닫힌 PR의 `renovate/*` 브랜치), 하나라도 어긋나면 태그 없이 멈춘다. 릴리스 뒤에는 그 릴리스로 시작된 Renovate 실행을 지켜보고, 하위 저장소마다 갱신 PR 병합을 기다린 뒤 로컬 폴더에서 `just sync`까지 하고 결과표 하나를 낸다. 커밋하지 않은 파일이 있는 저장소는 sync하지 않고 표에 적는다. 릴리스 노트는 지난 버전 이후 병합된 PR 제목으로 자동 작성되므로, 버전별 변경은 [Releases](https://github.com/CleverAIFox/aind/releases)에서 본다.
 
 ## 기여
 

@@ -178,8 +178,9 @@ clean *args:
 bot-key path:
     test -f "$1" && grep -q 'BEGIN .*PRIVATE KEY' "$1" && gh secret set AIND_BOT_PRIVATE_KEY < "$1" && rm "$1" && echo "비밀을 넣고 키 파일을 지웠습니다: $1"
 
-# 템플릿 새 버전 공개: 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 태그 + GitHub Release(자동 릴리스 노트)
-# 그 릴리스로 시작된 Renovate 실행을 끝까지 지켜본다.
+# 템플릿 새 버전 공개: 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 하위 저장소 갱신 예행연습 → 태그 + GitHub Release
+# → Renovate 실행 지켜보기 → 하위 저장소 갱신 PR 병합 대기 → 로컬 just sync → 결과표 하나(ADR-0010).
+# 예행연습이 어긋나면(충돌, 닫힌 PR의 renovate 브랜치 등) 태그를 붙이지 않는다. 저장소 목록은 repos.txt.
 # 번호 규칙은 README의 "버전" 섹션. 예: just release 0.2.0
 release version:
     #!/usr/bin/env bash
@@ -227,6 +228,7 @@ release version:
         echo "지금 커밋에는 이미 $existing 태그가 있습니다. 새로 병합된 변경이 없습니다."
         exit 1
     fi
+    python3 scripts/release_relay.py rehearse
     sha=$(git rev-parse HEAD)
     gh release create "v$1" --target "$sha" --title "v$1" --generate-notes
     git fetch --tags
@@ -242,4 +244,8 @@ release version:
         exit 1
     fi
     echo "Renovate 실행 $run 을 지켜봅니다."
-    gh run watch "$run" --exit-status
+    if ! gh run watch "$run" --exit-status > /dev/null; then
+        echo "Renovate 실행 $run 이 실패했습니다. gh run view $run --log-failed"
+        exit 1
+    fi
+    python3 scripts/release_relay.py follow "$1"
