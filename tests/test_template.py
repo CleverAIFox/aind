@@ -79,6 +79,7 @@ KNOWLEDGE_FILES = {
     ".github/workflows/notes-daily.yml",
     "scripts/new_note.py",
     "schema.yaml",
+    ".obsidian/.gitignore",
 }
 
 
@@ -1343,3 +1344,46 @@ def test_root_language_keeps_ignores_in_root(tmp_path: Path) -> None:
     }
     run_copy(str(ROOT), tmp_path, data=data, defaults=True, vcs_ref="HEAD", quiet=True)
     assert "__pycache__/" in (tmp_path / ".gitignore").read_text("utf-8")
+
+
+OBSIDIAN_IGNORED = [
+    ".obsidian/workspace.json",
+    ".obsidian/workspace-mobile.json",
+    ".obsidian/workspace-foo.json",
+    ".obsidian/cache",
+    ".obsidian/plugins/sync/data.json",
+]
+OBSIDIAN_TRACKED = [
+    ".obsidian/app.json",
+    ".obsidian/appearance.json",
+    ".obsidian/core-plugins.json",
+    ".obsidian/community-plugins.json",
+    ".obsidian/hotkeys.json",
+    ".obsidian/templates.json",
+    ".obsidian/themes/x/theme.css",
+    ".obsidian/snippets/a.css",
+    ".obsidian/plugins/sync/main.js",
+    ".obsidian/plugins/sync/manifest.json",
+    "notes/workspace-foo.json",
+    "notes/cache",
+]
+
+
+def test_obsidian_tracks_shared_settings_only(repo: tuple[Path, dict]) -> None:
+    """knowledge의 .obsidian/.gitignore(템플릿 소유)가 기기별 상태만 뺀다."""
+    path, answers = repo
+    rules = path / ".obsidian/.gitignore"
+    if answers["kind"] != "knowledge":
+        assert not rules.exists()
+        return
+    assert ".obsidian" not in (path / ".gitignore").read_text("utf-8")
+    subprocess.run(["git", "init", "-q", str(path)], check=True)
+    res = subprocess.run(
+        ["git", "-C", str(path), "check-ignore", "--no-index", "--stdin", "-v"],
+        input="\n".join(OBSIDIAN_IGNORED + OBSIDIAN_TRACKED),
+        capture_output=True,
+        text=True,
+    )
+    ignored = {line.split("\t")[1] for line in res.stdout.splitlines()}
+    assert ignored == set(OBSIDIAN_IGNORED)
+    assert all(".obsidian/.gitignore" in line for line in res.stdout.splitlines())
