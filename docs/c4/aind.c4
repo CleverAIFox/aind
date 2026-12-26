@@ -1,0 +1,44 @@
+// aind와 하위 저장소의 큰 그림. CI가 그림으로 만들어 GitHub Pages에 올린다(생성물은 커밋하지 않는다).
+// 식별자는 영문만 된다. 한글은 따옴표 안의 이름과 설명에 쓴다.
+specification {
+  element person
+  element system
+  element repo
+}
+
+model {
+  owner = person '저장소 주인' {
+    description '규칙을 정하고 버전 태그를 붙인다'
+  }
+  agent = person '코딩 에이전트' {
+    description 'AGENTS.md를 따르고 just ship으로만 파일을 올린다'
+  }
+  github = system 'GitHub' {
+    description 'PR, 필수 검사, 자동 병합, Pages'
+  }
+  aind = repo 'aind 템플릿' {
+    description 'copier 템플릿, 여우 브랜드, 공통 버튼'
+  }
+  vault = repo 'vault' {
+    description '지식 노트(knowledge)'
+  }
+  maat = repo 'maat' {
+    description '법령 판정 서비스(code)'
+  }
+  bot = system 'Renovate(AIND-Bot)' {
+    description '태그가 붙으면 하위 저장소에 갱신 PR을 연다'
+  }
+
+  owner -> aind '버전 태그'
+  agent -> github 'just ship으로 PR'
+  aind -> bot '새 태그'
+  bot -> vault '템플릿 갱신 PR'
+  bot -> maat '템플릿 갱신 PR'
+}
+
+views {
+  view index {
+    title '한눈에: aind 템플릿과 하위 저장소'
+    include *
+  }
+}
