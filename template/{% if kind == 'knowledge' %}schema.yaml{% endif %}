@@ -22,6 +22,7 @@ fields:
 common: [type, created, tags]
 
 # 유형별 폴더와 필드. 여기 없는 필드는 쓰지 않는다.
+# sections: just note가 만드는 뼈대에 넣을 필수 절 제목(선택)
 types:
   note:
     folder: 10-notes

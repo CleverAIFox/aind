@@ -25,6 +25,7 @@ schema.yaml이 쓸 수 있는 규칙:
                                 {링크 필드: {대상 필드: 값}} 조건에 맞는 대상이
                                 하나 이상 있어야 한다
     acyclic                     순환하면 안 되는 링크 필드 목록(위계 관계)
+    types.<유형>.sections       새 노트 뼈대(new_note.py)에 넣을 필수 절 제목 목록
     unique_labels               노트 이름과 함께 겹치면 안 되는 texts 필드 목록.
                                 대소문자·공백·하이픈·밑줄·가운뎃점은 무시하고 비교한다
 """
@@ -161,6 +162,11 @@ def check_type(tname: str, spec: dict[str, Any], schema: dict[str, Any]) -> list
         f = fields[name]
         if f["kind"] == "enum" and not (f.get("values") or spec.get(name)):
             errs.append(f"schema.yaml: 유형 {tname}의 {name} 값 목록 없음")
+    sections = spec.get("sections")
+    if sections is not None and not (
+        isinstance(sections, list) and all(isinstance(s, str) for s in sections)
+    ):
+        errs.append(f"schema.yaml: 유형 {tname}의 sections가 글 목록이 아님")
     usable = set(own) | set(schema["common"] or [])
     for name, cond in (spec.get("required_if") or {}).items():
         for key in [name, *cond]:
