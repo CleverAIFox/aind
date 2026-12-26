@@ -1460,3 +1460,22 @@ def test_renovate_updates_workflow_tool_versions() -> None:
     assert m.group("currentValue") == "1.62.0"
     files = re.compile(manager["managerFilePatterns"][0].strip("/"))
     assert files.search(".github/workflows/c4-pages.yml")
+
+
+def test_renovate_reads_template_workflows() -> None:
+    """Renovate가 template/의 워크플로(이름 끝이 Jinja 조건이나 .jinja)도 읽는다.
+
+    aind의 워크플로와 같아야 하는 템플릿 파일을 같은 PR에서 함께 올리게 한다.
+    """
+    config = json.loads((ROOT / "template/renovate.json").read_text("utf-8"))
+    actions = [p.strip("/") for p in config["github-actions"]["managerFilePatterns"]]
+    (manager,) = config["customManagers"]
+    custom = [p.strip("/") for p in manager["managerFilePatterns"]]
+    paths = [
+        p.relative_to(ROOT).as_posix()
+        for p in (ROOT / "template/.github/workflows").iterdir()
+    ]
+    assert any("{% endif %}" in p for p in paths)
+    for patterns in (actions, custom):
+        for path in [*paths, ".github/workflows/c4-pages.yml"]:
+            assert any(re.search(p, path) for p in patterns), (patterns, path)
