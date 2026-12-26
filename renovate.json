@@ -14,6 +14,18 @@
   "automerge": true,
   "automergeType": "pr",
   "automergeStrategy": "squash",
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "워크플로가 npx로 쓰는 도구의 버전. 버전 줄 위에 '# renovate: datasource=npm depName=<이름>'을 단다.",
+      "managerFilePatterns": [
+        "/^\\.github/workflows/[^/]+\\.ya?ml$/"
+      ],
+      "matchStrings": [
+        "# renovate: datasource=(?<datasource>\\S+) depName=(?<depName>\\S+)\\n\\s*[A-Z0-9_]+_VERSION: \"?(?<currentValue>[^\"\\s]+)\"?"
+      ]
+    }
+  ],
   "packageRules": [
     {
       "description": "주 버전이 아닌 외부 의존성 갱신은 PR 하나로 묶는다. 필수 검사를 통과하면 자동 병합된다.",

@@ -1,0 +1,63 @@
+# C4 그림(docs/c4/*.c4, LikeC4)을 CI에서 정적 사이트로 만들어 GitHub Pages에 올린다(ADR-0015).
+# 생성물은 커밋하지 않는다. 모델이 없으면 아무것도 하지 않는다. PR에서는 돌지 않는다(경로 조건이 있는 잡은
+# 필수 검사로 둘 수 없다). 모델 오류는 main의 실패한 실행으로 보이고 just status가 모은다.
+# validate가 먼저 돈다: build는 문법 오류가 있어도 빈 사이트를 만들고 0으로 끝난다.
+# 처음 한 번 Pages를 워크플로 배포로 켠다: gh api -X POST repos/{owner}/{repo}/pages -f build_type=workflow
+name: c4-pages
+on:
+  push:
+    branches: [main]
+    paths: ["docs/c4/**", ".github/workflows/c4-pages.yml"]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: c4-pages
+  cancel-in-progress: false
+env:
+  # renovate: datasource=npm depName=likec4
+  LIKEC4_VERSION: "1.62.0"
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    outputs:
+      model: ${{ steps.model.outputs.found }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: model
+        run: |
+          if compgen -G "docs/c4/*.c4" > /dev/null; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "docs/c4/에 .c4 모델이 없어 건너뛴다."
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.model.outputs.found == 'true'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: steps.model.outputs.found == 'true'
+        working-directory: docs/c4
+        run: npx -y "likec4@$LIKEC4_VERSION" validate
+      - if: steps.model.outputs.found == 'true'
+        working-directory: docs/c4
+        run: npx -y "likec4@$LIKEC4_VERSION" build -o "$RUNNER_TEMP/site" --base "/${{ github.event.repository.name }}/"
+      - if: steps.model.outputs.found == 'true'
+        uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: ${{ runner.temp }}/site
+  deploy:
+    if: needs.build.outputs.model == 'true'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
