@@ -380,6 +380,45 @@ def test_renovate_opens_now_groups_and_automerges(repo: tuple[Path, dict]) -> No
     assert group["matchManagers"] == ["!copier"]
 
 
+def renovate_glob(pattern: str, name: str) -> bool:
+    """Renovate matchPackageNames의 글롭(**/x)과 정확한 이름을 흉내 낸다."""
+    if pattern.startswith("**/"):
+        return name == pattern[3:] or name.endswith("/" + pattern[3:])
+    return name == pattern
+
+
+def test_renovate_holds_postgres_major(repo: tuple[Path, dict]) -> None:
+    """PostgreSQL 이미지의 주 버전은 자동 병합하지 않고 '사람' 라벨을 붙인다.
+
+    주 버전이 바뀌면 데이터 폴더가 호환되지 않아 사람이 데이터를 옮겨야 한다.
+    부 버전은 묶음 규칙대로 자동 병합한다. 규칙은 aind 자신의 설정에도 같다.
+    """
+    path, _ = repo
+    config = json.loads((path / "renovate.json").read_text(encoding="utf-8"))
+    rules = renovate_rules(config)
+    (pg,) = [r for r in rules if "PostgreSQL" in r.get("description", "")]
+    assert rules[-1] is pg, "뒤 규칙이 앞 규칙을 덮으므로 마지막에 둔다"
+    assert pg["matchDatasources"] == ["docker"]
+    assert pg["matchUpdateTypes"] == ["major"]
+    assert pg["automerge"] is False
+    assert pg["addLabels"] == ["사람"]
+    for name in (
+        "postgres",
+        "docker.io/library/postgres",
+        "bitnami/postgresql",
+        "postgis/postgis",
+    ):
+        assert any(renovate_glob(p, name) for p in pg["matchPackageNames"]), name
+    for name in ("redis", "postgres-exporter", "mypostgres"):
+        assert not any(renovate_glob(p, name) for p in pg["matchPackageNames"]), name
+    group = next(r for r in rules if "groupName" in r)
+    assert "minor" in group["matchUpdateTypes"] and "automerge" not in group
+    own = json.loads((ROOT / "renovate.json").read_text(encoding="utf-8"))
+    assert renovate_rules(own)[-1] == pg
+    settings = (ROOT / "template/scripts/github-settings.sh.jinja").read_text("utf-8")
+    assert "gh label create 사람 " in settings
+
+
 def test_renovate_waits_three_days_except_ours(repo: tuple[Path, dict]) -> None:
     """외부 의존성은 공개 3일 뒤에, 우리 템플릿·액션은 바로 받는다."""
     path, _ = repo
