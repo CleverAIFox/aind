@@ -1,0 +1,7 @@
+# aind 템플릿이 관리한다. 템플릿 갱신 때 덮어쓴다.
+# 공유 설정(app.json, appearance.json, core-plugins.json, community-plugins.json,
+# hotkeys.json, templates.json, themes/, snippets/, plugins/<id>/ 코드)은 추적한다.
+# 기기마다 다른 상태와 플러그인 설정(토큰이 들어갈 수 있음)은 추적하지 않는다.
+/workspace*.json
+/cache
+/plugins/*/data.json
