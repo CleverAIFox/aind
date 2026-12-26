@@ -95,7 +95,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 | 층 | 켜지는 조건 | 더하는 것 |
 | --- | --- | --- |
 | 공통 | 항상 | 위생 훅, gitleaks, 커밋 메시지 검사, 도구별 지침 파일 금지(훅·CI, `just check`는 추적 안 된 파일까지), Claude Code 금지 명령 차단(`.claude/settings.json` deny 목록 + PreToolUse 훅), CI(check, pr-title), main 룰셋, 이슈·PR 양식, 저장소 설정 스크립트, Renovate, 커밋·README 규칙 |
-| 지식 | `kind=knowledge` | CC BY 4.0, Obsidian 설정 파일 제외 규칙, 노트 검사기(`schema.yaml` 기준, ADR-0011의 다섯 종류: 머리 정보·제목·링크·이름 중복·용어. 훅·CI는 바뀐 노트의 머리 정보만 막고, 하루 한 번 `notes-daily` 워크플로가 링크·이름 중복·용어를 이슈 하나로 알린다) |
+| 지식 | `kind=knowledge` | CC BY 4.0, Obsidian 설정 파일 제외 규칙, 노트 검사기(`schema.yaml` 기준, ADR-0011의 다섯 종류: 머리 정보·제목·링크·이름 중복·용어. 훅·CI는 바뀐 노트의 머리 정보만 막고, 하루 한 번 `notes-daily` 워크플로가 링크·이름 중복·용어를 이슈 하나로 알린다), `just note <유형> <제목>`(새 노트 뼈대와 쓸 때 검사) |
 | 코드 | `kind=code` | MIT, 버그·기능·조사 이슈 양식, 의존성 검토(취약점·GPL 계열 차단), CodeQL, ADR 양식과 기준, 문서 주석 규칙 |
 | Python | `python` 선택 | ruff(훅), pyright·pytest(CI), ruff·pyright 설정 |
 | Java | `java` 선택 | Spotless·Error Prone·시험(CI, Gradle) |
