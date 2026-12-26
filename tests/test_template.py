@@ -883,6 +883,30 @@ def test_agents_rules_merge_and_assignment(repo: tuple[Path, dict]) -> None:
     assert has_adr_rule == (answers["kind"] == "code")
 
 
+RETRO_RULES = [
+    "1. 그때의 기록이면 덮어쓰지 않고 새로 추가한다.",
+    "2. 두면 틀리거나 위험하면 지금 전부 고친다.",
+    "3. 기계가 정확히 바꿀 수 있으면 한 번에 전부 바꾼다.",
+    "4. 나머지는 손댈 때 고친다.",
+    "목록을 다 비워야 그 이슈를 닫는다.",
+]
+
+
+def test_adr_template_asks_about_old_things(repo: tuple[Path, dict]) -> None:
+    """ADR 양식에 "옛것은 어떻게?" 줄이 있고, 안내가 소급 기준 넷을 순서대로 둔다."""
+    path, answers = repo
+    if answers["kind"] != "code":
+        assert not (path / "docs/adr").exists()
+        return
+    template = (path / "docs/adr/0000-template.md").read_text("utf-8")
+    assert "\n옛것은 어떻게?: " in template
+    guide = (path / "docs/guides/adr.md").read_text("utf-8")
+    places = [guide.index(rule) for rule in RETRO_RULES]
+    assert places == sorted(places)
+    for own in ("docs/adr/0000-template.md", "docs/guides/adr.md"):
+        assert (ROOT / own).read_text("utf-8") == (path / own).read_text("utf-8")
+
+
 def test_justfile_can_make_milestone(repo: tuple[Path, dict]) -> None:
     """just milestone이 마일스톤을 만들고, 이미 있으면 그대로 둔다."""
     path, _ = repo
