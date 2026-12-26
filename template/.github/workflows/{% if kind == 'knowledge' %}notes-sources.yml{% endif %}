@@ -1,0 +1,58 @@
+# 하루 한 번 출처 낡음 검사(ADR-0011의 링크 검사): 출처 노트 5개를 이름순으로 돌아가며 본다.
+# notes-daily와 따로 돌아, 한쪽이 죽어도 다른 쪽은 돈다. 노트는 고치지 않는다.
+# 이슈 하나("출처 낡음 검사")의 본문을 갱신한다. 전날 찾은 미해결 항목은 그 본문에서 이어받고, 다 풀리면 닫는다.
+name: notes-sources
+on:
+  schedule:
+    - cron: "30 18 * * *" # 매일 03:30 KST
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+concurrency:
+  group: notes-sources
+  cancel-in-progress: false
+env:
+  TITLE: 출처 낡음 검사
+jobs:
+  sources:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - id: issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
+          echo "number=$open" >> "$GITHUB_OUTPUT"
+          if [[ -n "$open" ]]; then
+            gh issue view "$open" -R "$GITHUB_REPOSITORY" --json body --jq .body > previous.md
+          else
+            : > previous.md
+          fi
+      - id: check
+        run: |
+          set +e
+          uv run --no-project --with pyyaml==6.0.5 python scripts/check_sources.py --report report.md --previous previous.md
+          rc=$?
+          set -e
+          # 0 미해결 없음, 1 미해결 있음, 그 밖은 검사기 오류(이슈를 건드리지 않고 실패)
+          if [[ $rc -gt 1 ]]; then exit "$rc"; fi
+          echo "clean=$([[ $rc -eq 0 ]] && echo true || echo false)" >> "$GITHUB_OUTPUT"
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          CLEAN: ${{ steps.check.outputs.clean }}
+          OPEN: ${{ steps.issue.outputs.number }}
+        run: |
+          if [[ "$CLEAN" == "true" ]]; then
+            if [[ -n "$OPEN" ]]; then
+              gh issue close "$OPEN" -R "$GITHUB_REPOSITORY" --comment "$(head -1 report.md)"
+            fi
+          elif [[ -n "$OPEN" ]]; then
+            gh issue edit "$OPEN" -R "$GITHUB_REPOSITORY" --body-file report.md
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+          fi
