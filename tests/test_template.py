@@ -79,6 +79,8 @@ CODE_FILES = {
 KNOWLEDGE_FILES = {
     "scripts/check_notes.py",
     ".github/workflows/notes-daily.yml",
+    ".github/workflows/notes-sources.yml",
+    "scripts/check_sources.py",
     "scripts/new_note.py",
     "schema.yaml",
     ".obsidian/.gitignore",
