@@ -202,4 +202,9 @@ def test_status_collects_unagreed(tmp_path: Path) -> None:
     assert row(out, "o/a")[5] == "#9 기본값을 30분으로 정했다 / 이름은 x"
     assert row(out, "o/aind")[5] == "없음"
     merged = [json.loads(c) for c in calls.splitlines() if '"merged"' in c]
-    assert merged and all("--search" in c for c in merged)  # 마지막 릴리스 뒤만
+    # 버전 태그가 있으면 마지막 릴리스 뒤만 본다. 태그가 없는 얕은 클론(CI)은 전부 본다.
+    tagged = subprocess.run(
+        ["git", "describe", "--tags", "--abbrev=0"], cwd=ROOT, capture_output=True
+    )
+    assert merged
+    assert all(("--search" in c) == (tagged.returncode == 0) for c in merged)
