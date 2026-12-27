@@ -209,3 +209,63 @@ def test_local_template_source_is_told(tmp_path: Path) -> None:
     assert code == 0, out
     assert "GitHub 저장소가 아니어서" in part(out, "받지 않은 aind 판")
     assert "#1 내 일" in part(out, "할 일")
+
+
+def test_agent_app_is_read_like_owner(tmp_path: Path) -> None:
+    """에이전트 App(cleverfox-agent)의 이슈·댓글·초안 PR은 주인의 것처럼 읽는다(#112).
+
+    다른 봇과 이름만 비슷한 계정은 지금처럼 「확인 필요」다.
+    """
+    agent = "app/cleverfox-agent"
+    state = {
+        "issues": [
+            issue(1, "에이전트가 보낸 일", agent, comments=[agent]),
+            issue(2, "다른 봇의 일", "app/aind-bot"),
+            issue(3, "흉내", "app/cleverfox-agent-x"),
+        ],
+        "prs": [
+            {
+                "number": 9,
+                "title": "에이전트의 초안",
+                "author": {"login": agent},
+                "isDraft": True,
+                "createdAt": "2026-12-09T00:00:00Z",
+            },
+        ],
+    }
+    code, out = run_inbox(tmp_path, state)
+    assert code == 0, out
+    todo = part(out, "할 일")
+    assert "#1 에이전트가 보낸 일" in todo
+    assert "확인 필요" not in todo  # 에이전트의 댓글은 남의 댓글이 아니다
+    assert "#9 에이전트의 초안" in part(out, "들어온 초안 PR")
+    unknown = part(out, "확인 필요(")
+    assert "이슈 #2 다른 봇의 일" in unknown and "이슈 #3 흉내" in unknown
+
+
+def test_agent_name_is_the_same_everywhere() -> None:
+    """에이전트 App 이름은 스크립트 둘과 워크플로 다섯, AGENTS.md에서 같다."""
+    import importlib.util
+
+    names = set()
+    for rel in ("template/scripts/inbox.py", "template/scripts/issue_checklist.py"):
+        name = Path(rel).stem + "_names"
+        spec = importlib.util.spec_from_file_location(name, ROOT / rel)
+        assert spec and spec.loader
+        mod = importlib.util.module_from_spec(spec)
+        sys.modules[name] = mod  # dataclass가 모듈을 찾는다
+        spec.loader.exec_module(mod)
+        names.add(mod.AGENT_APP)
+    assert names == {"cleverfox-agent"}
+    for rel in (
+        "template/.github/workflows/ci.yml",
+        ".github/workflows/ci.yml",
+        "template/.github/workflows/issue-checklist.yml",
+        ".github/workflows/issue-checklist.yml",
+        ".github/workflows/renovate.yml",
+    ):
+        assert "== 'cleverfox-agent[bot]'" in (ROOT / rel).read_text("utf-8"), rel
+    for rel in ("AGENTS.md", "template/AGENTS.md.jinja"):
+        text = (ROOT / rel).read_text("utf-8")
+        line = next(ln for ln in text.splitlines() if "cleverfox-agent" in ln)
+        assert "사용자 승인" in line, rel

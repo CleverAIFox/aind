@@ -27,6 +27,11 @@ with open(os.path.join(box, "log"), "a") as f:
 if a[:2] == ["issue", "view"]:
     refs = json.load(open(os.path.join(box, "refs.json")))
     print(json.dumps({"closedByPullRequestsReferences": refs}))
+if a[:2] == ["repo", "view"]:
+    print(json.dumps({"name": "r", "owner": {"login": "o"}}))
+if a[:2] == ["api", "graphql"]:
+    who = json.load(open(os.path.join(box, "who.json")))
+    print(json.dumps({"data": {"repository": {"issue": who}}}))
 """
 
 FILLED = """### 완료 조건
@@ -73,11 +78,19 @@ def test_empty_and_half_filled_boxes(ic):
     ]
 
 
-def run_event(tmp: Path, issue: dict, refs: list) -> tuple[str, list[list[str]]]:
-    """가짜 gh로 닫힘 이벤트 하나를 처리한다: (출력, gh 호출)."""
+def run_event(
+    tmp: Path, issue: dict, refs: list, editor: str | None = None
+) -> tuple[str, list[list[str]]]:
+    """가짜 gh로 닫힘 이벤트 하나를 처리한다: (출력, gh 호출).
+
+    editor는 본문을 마지막으로 고친 계정(GraphQL 이름). 없으면 고친 적 없음.
+    """
     box = tmp / "gh"
     box.mkdir()
     (box / "refs.json").write_text(json.dumps(refs), "utf-8")
+    author = {"login": issue["user"]["login"].removesuffix("[bot]")}
+    who = {"author": author, "editor": {"login": editor} if editor else None}
+    (box / "who.json").write_text(json.dumps(who), "utf-8")
     tool = tmp / "bin/gh"
     tool.parent.mkdir()
     tool.write_text(FAKE_GH, "utf-8")
@@ -161,10 +174,59 @@ def test_workflow_runs_on_close_with_issue_write() -> None:
         assert doc[True] == {"issues": {"types": ["closed"]}}
         job = doc["jobs"]["checklist"]
         assert job["permissions"]["issues"] == "write"
-        assert job["if"] == "github.event.issue.user.type != 'Bot'"
+        assert job["if"] == (
+            "github.event.issue.user.type != 'Bot' || "
+            "github.event.issue.user.login == 'cleverfox-agent[bot]'"
+        )
         assert any(
             s.get("run") == f"python3 {script}issue_checklist.py" for s in job["steps"]
         )
     a = (ROOT / "template/.github/workflows/issue-checklist.yml").read_text("utf-8")
     b = (ROOT / ".github/workflows/issue-checklist.yml").read_text("utf-8")
     assert a.replace("scripts/", "template/scripts/") == b
+
+
+AGENT = "cleverfox-agent[bot]"
+
+
+def test_agent_issue_is_checked_like_owner(tmp_path):
+    """에이전트 App이 연 이슈는 봇이라도 건너뛰지 않고 주인의 것처럼 검사한다."""
+    _, calls = run_event(tmp_path, issue("- [ ] 메달리온", AGENT, "Bot"), [])
+    assert [c for c in calls if c[:2] == ["issue", "reopen"]]
+
+
+def test_other_bots_are_still_left_alone(tmp_path):
+    """이름이 비슷해도 다른 봇은 지금처럼 건너뛴다."""
+    for i, who in enumerate(("cleverfox-agent-x[bot]", "app/aind-bot")):
+        (tmp_path / str(i)).mkdir()
+        out, calls = run_event(tmp_path / str(i), issue("- [ ] 칸", who, "Bot"), [])
+        assert calls == [] and "봇" in out
+
+
+@pytest.mark.parametrize(
+    ("author", "editor", "reopened"),
+    [
+        ("o", None, False),  # 주인이 쓰고 고친 적 없음
+        ("o", "CleverAIFox-not", False),  # 다른 사람이 마지막으로 고침: 상태는 본다
+        (AGENT, None, True),  # 에이전트가 쓰고 고친 적 없음
+        ("o", "cleverfox-agent", True),  # 주인의 이슈를 에이전트가 마지막으로 고침
+        (AGENT, "o", False),  # 에이전트의 이슈를 주인이 고쳐 결정을 적음
+    ],
+)
+def test_agent_cannot_write_user_decision(tmp_path, author, editor, reopened):
+    """에이전트가 마지막으로 쓴 본문의 "안 한다(사용자 결정)"는 상태로 치지 않는다."""
+    body = "- [ ] 화면 — 안 한다: 쓸 화면이 없다(사용자 결정 2026-12-27)"
+    kind = "Bot" if author == AGENT else "User"
+    _, calls = run_event(tmp_path, issue(body, author, kind), [], editor)
+    reopen = [c for c in calls if c[:2] == ["issue", "reopen"]]
+    assert bool(reopen) == reopened
+    if reopened:
+        assert "사용자 계정으로" in reopen[0][reopen[0].index("--comment") + 1]
+
+
+def test_is_agent_accepts_every_spelling(ic):
+    """REST, gh, GraphQL의 이름 모양을 모두 받고 다른 이름은 받지 않는다."""
+    for name in ("cleverfox-agent[bot]", "app/cleverfox-agent", "cleverfox-agent"):
+        assert ic.is_agent(name)
+    for name in ("CleverAIFox", "aind-bot[bot]", "cleverfox-agent2", ""):
+        assert not ic.is_agent(name)

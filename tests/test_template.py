@@ -596,6 +596,8 @@ def test_renovate_runs_on_dashboard_edit_and_has_heartbeat() -> None:
     cond = wf["jobs"]["renovate"]["if"]
     assert "Dependency Dashboard" in cond
     assert "sender.type != 'Bot'" in cond
+    # 에이전트 App의 대시보드 편집은 사람의 편집처럼 Renovate를 돌린다(#112).
+    assert "sender.login == 'cleverfox-agent[bot]'" in cond
     beat = (wf_dir / "renovate-heartbeat.yml").read_text("utf-8")
     assert "age > 36" in beat
     assert '"$state" != "active"' in beat
@@ -935,7 +937,10 @@ def test_ci_checks_pr_evidence_in_pr_title_job(repo: tuple[Path, dict]) -> None:
     ci = yaml.safe_load((path / ".github/workflows/ci.yml").read_text("utf-8"))
     steps = ci["jobs"]["pr-title"]["steps"]
     step = next(s for s in steps if "pr_evidence.py" in s.get("run", ""))
-    assert step["if"] == "github.event.pull_request.user.type != 'Bot'"
+    assert step["if"] == (
+        "github.event.pull_request.user.type != 'Bot' || "
+        "github.event.pull_request.user.login == 'cleverfox-agent[bot]'"
+    )
     assert step["env"]["BODY"] == "${{ github.event.pull_request.body }}"
     ruleset = json.loads((path / ".github/ruleset.json").read_text("utf-8"))
     rule = next(r for r in ruleset["rules"] if r["type"] == "required_status_checks")

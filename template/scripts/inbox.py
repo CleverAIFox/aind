@@ -12,6 +12,9 @@
 - 확인 필요: 주인이 아닌 사람이 쓴 이슈, 초안 PR, 댓글. 저장소가 공개라 누구나 쓸 수
   있으므로 제목과 개수만 보여 주고 본문은 출력하지 않는다.
 
+에이전트의 App(``AGENT_APP``)이 쓴 이슈, 초안 PR, 댓글은 주인의 것과 똑같이 읽는다.
+다른 봇은 주인이 아닌 사람과 같다(aind#112).
+
 Renovate의 Dependency Dashboard는 뺀다. GitHub를 읽지 못하면 "없음"으로 보이지 않게
 오류를 출력하고 1로 끝난다. 표준 라이브러리만 쓴다.
 
@@ -32,6 +35,8 @@ TIMEOUT = float(os.environ.get("AIND_GH_TIMEOUT", "30"))
 HUMAN = "사람"
 URGENT = "급함"
 DASHBOARD = "Dependency Dashboard"
+# 에이전트의 GitHub App 이름. 주인과 똑같이 할 일로 읽는다. issue_checklist.py와 같다.
+AGENT_APP = "cleverfox-agent"
 REF = re.compile(r"(?<![\w/])(?:([\w.-]+/[\w.-]+))?#(\d+)\b")
 # 양식의 "### 선행" 칸(다음 제목까지)이나 본문의 "선행: ..." 줄.
 DEPENDS = re.compile(
@@ -97,6 +102,17 @@ def gh_list(*args: str) -> list[dict]:
 def login(thing: dict) -> str:
     """작성자 이름. 지워진 계정이면 빈 문자열."""
     return (thing.get("author") or {}).get("login") or ""
+
+
+def is_agent(name: str) -> bool:
+    """에이전트 App의 이름인가. gh는 App을 ``app/<이름>``으로 준다."""
+    return name.removeprefix("app/").removesuffix("[bot]") == AGENT_APP
+
+
+def by_owner(thing: dict, owner: str) -> bool:
+    """주인이나 에이전트 App이 썼나. 둘 다 할 일로 읽는다(aind#112)."""
+    name = login(thing)
+    return name == owner or is_agent(name)
 
 
 def labels(issue: dict) -> set[str]:
@@ -172,11 +188,11 @@ def inbox(root: Path) -> list[str]:
     for i in sorted(issues, key=lambda x: x["createdAt"]):
         if i["title"] == DASHBOARD:
             continue
-        if login(i) != owner:
+        if not by_owner(i, owner):
             unknown.append(f"이슈 #{i['number']} {i['title']} ({login(i) or '?'})")
             continue
         item = Item(i["number"], i["title"], i["createdAt"], URGENT in labels(i))
-        others = [c for c in i.get("comments") or [] if login(c) != owner]
+        others = [c for c in i.get("comments") or [] if not by_owner(c, owner)]
         if others:
             item.notes.append(f"주인이 아닌 댓글 {len(others)}개: 확인 필요")
         if HUMAN in labels(i):
@@ -199,7 +215,7 @@ def inbox(root: Path) -> list[str]:
     for p in sorted(prs, key=lambda x: x["createdAt"]):
         if not p.get("isDraft"):
             continue
-        if login(p) == owner:
+        if by_owner(p, owner):
             drafts.append(Item(p["number"], p["title"], p["createdAt"]).line())
         else:
             unknown.append(f"초안 PR #{p['number']} {p['title']} ({login(p) or '?'})")
