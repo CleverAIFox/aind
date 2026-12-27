@@ -45,6 +45,7 @@ decision-makers: CleverAIFox
 ## 추가 정보
 
 - 이슈: CleverAIFox/aind#24, CleverAIFox/aind#35
+- 근거 노트(#117): 외부 근거 없음
 
 ## 면접 한 문장
 
