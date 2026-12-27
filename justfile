@@ -199,6 +199,19 @@ sync:
 clean *args:
     python3 template/scripts/clean.py "$@"
 
+# 에이전트 App(CleverFox-Agent)의 비공개 키를 키체인에 넣고, 다시 읽어 맞으면 키 파일을 지운다(ADR-0017).
+# 키 값은 화면과 명령줄에 나오지 않는다. 예: just agent-key ~/Downloads/cleverfox-agent.2026-12-27.private-key.pem
+agent-key path:
+    python3 scripts/agent_token.py store "$1"
+
+# 키체인의 키로 CleverFox-Agent 설치 토큰을 만들 수 있는지 본다(값은 안 보임)
+agent-check:
+    python3 scripts/agent_token.py check
+
+# 명령 하나를 CleverFox-Agent의 한 시간짜리 설치 토큰(GH_TOKEN)으로 돌린다. 예: just agent gh pr list
+agent *cmd:
+    python3 scripts/agent_token.py run "$@"
+
 # AIND-Bot 비공개 키를 aind 비밀 AIND_BOT_PRIVATE_KEY에 넣고 키 파일을 지운다
 # 키 파일 확인 → 비밀 넣기 성공 → 그다음에만 삭제. 경로가 틀리면 지우기 전에 멈춘다.
 # 예: just bot-key ~/Downloads/aind-bot.2026-12-23.private-key.pem
