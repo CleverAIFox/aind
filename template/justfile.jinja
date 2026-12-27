@@ -62,7 +62,7 @@ ship msg evidence="":
     if [[ -z "$evidence" ]]; then
         read -r -p "근거(출처·링크. 없으면 '없음: 이유'): " evidence
     fi
-    # PR 본문: SHIP_BODY_FILE(무엇·왜·갱신 시 영향 등, 선택) + 근거 칸. CI와 같은 규칙으로 먼저 검사한다.
+    # PR 본문: SHIP_BODY_FILE(무엇·왜·갱신 시 영향 등, 선택) + 근거 칸 + 없으면 물어 채운 칸. CI와 같은 규칙으로 먼저 검사한다.
     body="$(mktemp)"
     trap 'rm -f "$body"' EXIT
     if [[ -n "${SHIP_BODY_FILE:-}" ]]; then
@@ -70,6 +70,11 @@ ship msg evidence="":
         printf '\n\n' >> "$body"
     fi
     printf '## 근거\n\n%s\n' "$evidence" >> "$body"
+    # 계기가 된 실패 칸(aind#120)이 본문 파일에 없으면 묻는다.
+    if ! grep -q '^## 계기가 된 실패' "$body"; then
+        read -r -p "계기가 된 실패(vault 노트 링크, vault 이슈 번호. 아니면 '없음: 까닭'): " cause
+        printf '\n## 계기가 된 실패\n\n%s\n' "$cause" >> "$body"
+    fi
     python3 scripts/pr_evidence.py < "$body"
     branch="work/$(date +%Y%m%d-%H%M%S)"
     git switch -c "$branch"
