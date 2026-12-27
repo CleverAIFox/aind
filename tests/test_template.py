@@ -223,6 +223,30 @@ def test_issue_forms_ask_where_work_goes(repo: tuple[Path, dict]) -> None:
     assert "aind 템플릿 이슈로 올린다" in agents
 
 
+SOURCE_RULE = (
+    "원문을 읽을 수 있고, 그 분야에서 믿고 인용하며, 더 위의 원자료",
+    '없으면 "못 찾음"이라고 적는다',
+    "회사 소개 글은 개념이나 효과의 근거로 쓰지 않는다",
+    "자료마다 종류",
+    "더 좋은 자료를 찾아봤는지",
+    "https://github.com/CleverAIFox/vault/blob/main/docs/guides/notes.md#자료-고르기",
+)
+
+
+def test_agents_source_quality_rule(repo: tuple[Path, dict]) -> None:
+    """aind와 생성 저장소의 AGENTS.md에 자료 품질 기준과 링크가 한 줄에 있다(#145)."""
+    path, _ = repo
+    for agents in (
+        (path / "AGENTS.md").read_text("utf-8"),
+        (ROOT / "AGENTS.md").read_text("utf-8"),
+    ):
+        line = next(
+            x for x in agents.splitlines() if "vault에 자료 노트 이슈를 만든다" in x
+        )
+        for part in SOURCE_RULE:
+            assert part in line, part
+
+
 def test_inbox_rules_and_recipe(repo: tuple[Path, dict]) -> None:
     """just inbox가 있고, AGENTS.md가 주고받기 규칙을 aind와 같게 둔다."""
     path, _ = repo
