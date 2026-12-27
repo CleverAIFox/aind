@@ -1,6 +1,8 @@
 name: renovate
 # Renovate를 Mend 앱 대신 여기서 직접 돌린다. 큐를 기다리지 않는다.
 # 이벤트(수동 실행, aind 대시보드 이슈 편집)가 주 경로이고, 매일 아침 정기 실행이 놓친 것을 맡는다.
+# 정기 실행은 두 번이다. Renovate가 GitHub 자동 병합을 쓰지 않아(platformAutomerge: false, ADR-0017)
+# PR을 연 실행에서는 합치지 못하므로, 07:00이 연 PR을 검사가 끝난 뒤 08:00이 합친다(사용자 결정 2026-12-27).
 # 릴리스 직후 실행은 just release가 main에서 수동 실행으로 부른다. 릴리스 이벤트는 태그에서 돌아
 # main 전용 environment(aind-bot)의 키를 읽을 수 없기 때문이다(ADR-0017).
 # 의존성 일정(schedule)은 두지 않는다. 감지되면 바로 PR이 열린다. 살아 있는지는 renovate-heartbeat.yml이 본다.
@@ -10,7 +12,8 @@ on:
   issues:
     types: [edited]
   schedule:
-    - cron: "0 22 * * *" # 매일 07:00 KST
+    - cron: "0 22 * * *" # 매일 07:00 KST: PR을 연다
+    - cron: "0 23 * * *" # 매일 08:00 KST: 검사를 통과한 PR을 합친다
   workflow_dispatch:
     inputs:
       repo:
