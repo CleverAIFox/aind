@@ -2,6 +2,13 @@ name: 작업
 description: 해야 할 일 하나
 labels: [task]
 body:
+  - type: input
+    id: from
+    attributes:
+      label: 보낸 곳
+      description: '이 일을 보낸 저장소의 이슈·PR(예: CleverAIFox/maat#12)이나 대화(예: 설계 대화, 사용자 승인). 이 저장소에서 생긴 일이면 "이 저장소"'
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:

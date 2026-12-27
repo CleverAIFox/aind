@@ -90,6 +90,10 @@ renovate repo="":
 status:
     python3 scripts/status.py
 
+# aind가 받은 일(template/scripts/inbox.py). 하위 저장소의 just inbox와 같다. 읽기만 한다.
+inbox:
+    python3 template/scripts/inbox.py
+
 # 마일스톤(버전)을 만든다. 이미 있으면 그대로 둔다. 이슈 배정은 gh issue edit <번호> --milestone <버전>
 # 예: just milestone 0.8.0 "비밀값과 환경 재현"
 milestone version desc="":
