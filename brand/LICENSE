@@ -1,6 +1,7 @@
 brand/ 라이선스
 
 로고와 캐릭터(logo/, icon/, glyphs.py, build.py)는 MIT에서 제외하고 모든 권리를 보유한다.
+봇 로고(AIND-Bot, CleverFox-Agent)도 여기에 들어간다.
 Copyright (c) 2026 CleverAIFox. All rights reserved.
 이 파일들을 복제·수정·배포하려면 저작권자의 허락이 필요하다.
 

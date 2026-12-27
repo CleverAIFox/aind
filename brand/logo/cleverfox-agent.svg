@@ -1,0 +1,50 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024"><defs><linearGradient id="lg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#08111A"/><stop offset="1" stop-color="#1F4A63"/></linearGradient>
+<clipPath id="face"><path d="M512 230 C640 230 716 284 748 376 C762 414 794 446 818 484 C829 506 816 522 796 529 C764 542 738 558 714 586 C658 648 594 686 512 686 C430 686 366 648 310 586 C286 558 260 542 228 529 C208 522 195 506 206 484 C230 446 262 414 276 376 C308 284 384 230 512 230 Z"/></clipPath>
+<clipPath id="body"><path d="M66 1024 C76 872 178 802 356 748 L512 700 L668 748 C846 802 948 872 958 1024 Z"/></clipPath>
+<clipPath id="eL"><path d="M302 390 C348 380 422 386 474 408 C474 470 440 500 392 500 C336 500 304 450 302 390 Z"/></clipPath>
+<clipPath id="eR"><path d="M552 398 C592 368 668 362 726 380 C726 450 690 500 640 500 C590 500 558 460 552 398 Z"/></clipPath>
+<clipPath id="lens"><path d="M282 456 C345 450 420 454 474 464 C466 520 430 548 372 548 C318 548 286 516 282 456 Z M742 456 C679 450 604 454 550 464 C558 520 594 548 652 548 C706 548 738 516 742 456 Z"/></clipPath></defs><rect width="1024" height="1024" fill="#7A1730"/><g transform="translate(512 470) scale(1.1) translate(-512 -452)">
+<!-- 몸: 정장 -->
+<path d="M66 1024 C76 872 178 802 356 748 L512 716 L668 748 C846 802 948 872 958 1024 Z" fill="#0B1620"/>
+<path d="M394 640 L630 640 L640 790 L512 1024 L384 790 Z" fill="#1B6C93"/>
+<path d="M360 742 L664 742 L690 806 L512 1100 L334 806 Z" fill="#fff"/>
+<path d="M404 730 L620 730 L604 790 L512 916 L420 790 Z" fill="#1B6C93"/>
+<path d="M440 776 C456 788 470 780 482 792 C494 784 504 790 512 800 C520 790 530 784 542 792 C554 780 568 788 584 776 L512 912 Z" fill="#DCECF2"/>
+<path d="M512 912 L512 1040" stroke="#A3B8C6" stroke-width="5"/>
+<!-- 라펠 -->
+<path d="M352 742 L270 776 L196 872 L286 884 L254 926 L420 1024 L512 1024 L430 880 L336 806 Z" fill="#1B3242"/>
+<path d="M672 742 L754 776 L828 872 L738 884 L770 926 L604 1024 L512 1024 L594 880 L688 806 Z" fill="#1B3242"/>
+<path d="M196 872 L286 884 L254 926 L420 1024 M828 872 L738 884 L770 926 L604 1024" fill="none" stroke="#E8B84A" stroke-width="5" stroke-linejoin="round"/>
+<!-- 셔츠 깃 -->
+<path d="M392 708 L344 754 L404 884 L512 912 C462 862 420 796 392 708 Z M632 708 L680 754 L620 884 L512 912 C562 862 604 796 632 708 Z" fill="#fff" stroke="#A3B8C6" stroke-width="5" stroke-linejoin="round"/>
+<!-- 옷깃 핀 -->
+<circle cx="738" cy="836" r="20" fill="#FF8552"/><circle cx="738" cy="836" r="8" fill="#FFF1EA"/>
+<!-- 머리 -->
+<g transform="rotate(7 512 560) translate(0 18)">
+<path d="M512 230 C640 230 716 284 748 376 C762 414 794 446 818 484 C829 506 816 522 796 529 C764 542 738 558 714 586 C658 648 594 686 512 686 C430 686 366 648 310 586 C286 558 260 542 228 529 C208 522 195 506 206 484 C230 446 262 414 276 376 C308 284 384 230 512 230 Z" transform="translate(0 26)" fill="#071019" opacity=".38" clip-path="url(#body)"/>
+<g><path d="M290 392 C250 274 242 152 264 94 C271 76 290 73 306 86 C378 138 440 196 474 266 Z" fill="#3E9CC7"/>
+<path d="M322 306 C302 240 298 184 306 154 C310 141 321 139 331 149 C366 180 394 214 414 250 C378 260 346 278 322 306 Z" fill="#97CFE8"/></g><g transform="translate(1024 0) scale(-1 1)"><path d="M290 392 C250 274 242 152 264 94 C271 76 290 73 306 86 C378 138 440 196 474 266 Z" fill="#3E9CC7"/>
+<path d="M322 306 C302 240 298 184 306 154 C310 141 321 139 331 149 C366 180 394 214 414 250 C378 260 346 278 322 306 Z" fill="#97CFE8"/></g>
+<path d="M512 230 C640 230 716 284 748 376 C762 414 794 446 818 484 C829 506 816 522 796 529 C764 542 738 558 714 586 C658 648 594 686 512 686 C430 686 366 648 310 586 C286 558 260 542 228 529 C208 522 195 506 206 484 C230 446 262 414 276 376 C308 284 384 230 512 230 Z" fill="#3E9CC7"/>
+<path d="M180 500 C290 456 386 470 438 520 C466 546 488 556 512 556 C536 556 558 546 586 520 C638 470 734 456 844 500 L844 720 L180 720 Z" fill="#fff" clip-path="url(#face)"/>
+<!-- 앞머리 -->
+<path d="M428 262 C418 194 470 146 556 150 C538 160 532 170 536 180 C574 176 604 192 618 222 C598 218 584 222 580 234 L582 262 Z" fill="#3E9CC7"/>
+<path d="M462 216 C476 190 498 178 524 176" fill="none" stroke="#1B6C93" stroke-width="10" stroke-linecap="round"/>
+<!-- 눈 -->
+<g clip-path="url(#eL)"><rect x="290" y="340" width="210" height="150" fill="#fff"/><circle cx="410" cy="418" r="43" fill="#FF8552"/><circle cx="410" cy="420" r="26" fill="#0B1620"/><circle cx="394" cy="408" r="11" fill="#fff"/></g>
+<g clip-path="url(#eR)"><rect x="530" y="330" width="220" height="160" fill="#fff"/><circle cx="642" cy="410" r="43" fill="#FF8552"/><circle cx="642" cy="412" r="26" fill="#0B1620"/><circle cx="626" cy="400" r="11" fill="#fff"/></g>
+<path d="M302 390 C348 380 422 386 474 408" fill="none" stroke="#0B1620" stroke-width="18" stroke-linecap="round"/>
+<path d="M552 398 C592 368 668 362 726 380 L742 370" fill="none" stroke="#0B1620" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
+<!-- 눈썹 -->
+<path d="M322 340 C364 326 416 332 458 354" fill="none" stroke="#0B1620" stroke-width="21" stroke-linecap="round"/>
+<path d="M568 324 C602 284 660 276 706 308" fill="none" stroke="#0B1620" stroke-width="21" stroke-linecap="round"/>
+<!-- 코, 입 -->
+<path d="M473 570 C473 554 486 547 512 547 C538 547 551 554 551 570 C551 591 533 605 512 605 C491 605 473 591 473 570 Z" fill="#0B1620"/>
+<path d="M466 636 C520 658 586 642 622 594" fill="none" stroke="#0B1620" stroke-width="14" stroke-linecap="round"/>
+<path d="M606 586 C618 584 630 590 636 600" fill="none" stroke="#0B1620" stroke-width="12" stroke-linecap="round"/>
+<!-- 내려 쓴 선글라스 -->
+<path d="M276 452 L222 424 M748 452 L802 424" stroke="#0B1620" stroke-width="20" stroke-linecap="round"/>
+<path d="M270 438 C340 430 430 436 494 448 C498 452 526 452 530 448 C594 436 684 430 754 438 C762 440 764 448 762 458 C754 528 716 566 652 566 C590 566 552 536 538 482 C534 470 490 470 486 482 C472 536 434 566 372 566 C308 566 270 528 262 458 C260 448 262 440 270 438 Z" fill="#0B1620"/>
+<g clip-path="url(#lens)"><path d="M262 452 L770 452 L770 580 L262 580 Z" fill="url(#lg)"/><path d="M322 440 L362 440 L304 580 L264 580 Z M382 440 L396 440 L338 580 L324 580 Z M610 440 L650 440 L592 580 L552 580 Z M670 440 L684 440 L626 580 L612 580 Z" fill="#fff" opacity=".26"/></g>
+<path d="M276 444 C342 437 430 442 492 455 C500 459 524 459 532 455 C594 442 682 437 748 444" fill="none" stroke="#E8B84A" stroke-width="10" stroke-linecap="round"/>
+</g></g></svg>

@@ -62,7 +62,7 @@ def test_tokens_css_is_generated(build: types.ModuleType) -> None:
 
 def test_logos_are_generated(build: types.ModuleType) -> None:
     """logo/의 SVG는 build.py가 만드는 것과 같고, 남거나 빠진 파일이 없다."""
-    expected = {"aind-bot.svg": build.bot()}
+    expected = {"aind-bot.svg": build.bot(), "cleverfox-agent.svg": build.agent()}
     for mode in build.MODES:
         expected[f"fox-face-{mode}.svg"] = build.small(mode)
         for name in build.glyphs(build.FOX[mode]):
@@ -83,7 +83,7 @@ def test_icons_exist_for_every_glyph(build: types.ModuleType) -> None:
         for n in names
         for s in ("512.png", "192.png", "apple-touch.png", "favicon.ico")
     }
-    want.add("aind-bot-1024.png")
+    want |= {"aind-bot-1024.png", "cleverfox-agent-1024.png"}
     assert {p.name for p in (BRAND / "icon").iterdir()} == want
 
 
@@ -157,3 +157,39 @@ def test_root_readme_shows_fox_per_scheme() -> None:
     assert "brand/logo/aind-dark.svg" in paths
     assert "brand/logo/aind-light.svg" in paths
     assert all((ROOT / p).is_file() for p in paths)
+
+
+# 사용자가 고른 CleverFox-Agent 그림(aind#136 본문의 SVG)의 SHA-256.
+# 그림이 바뀌면 실패한다.
+AGENT_SHA256 = "e67f7b40ff891772436d645934896061fa57a51cf2a7603bd41137f9d3f79c2b"
+
+
+def test_agent_logo_is_the_chosen_picture(build: types.ModuleType) -> None:
+    """build.py가 만드는 CleverFox-Agent SVG는 이슈의 원본과 글자까지 같다."""
+    import hashlib
+
+    assert hashlib.sha256(build.agent().encode()).hexdigest() == AGENT_SHA256
+    # 토큰에서 온 색이 원본 색과 같다(바꾼 색이 없다).
+    assert "{" not in build.agent()
+
+
+def test_agent_icon_is_a_full_1024_square() -> None:
+    """PNG는 1024×1024이고 투명 없는 RGB다(PNG 머리에서 읽는다)."""
+    head = (BRAND / "icon/cleverfox-agent-1024.png").read_bytes()[:26]
+    assert head[:8] == b"\x89PNG\r\n\x1a\n"
+    width, height = int.from_bytes(head[16:20]), int.from_bytes(head[20:24])
+    assert (width, height) == (1024, 1024)
+    assert head[25] == 2  # 색 형식 2: RGB
+
+
+def test_bot_colors_and_badges_are_recorded() -> None:
+    """와인·금색이 원시값에 있고, 두 봇의 배경색 표와 권리 보유 문구가 있다."""
+    prim = json.loads((BRAND / "tokens.json").read_text("utf-8"))["primitive"]
+    assert prim["wine-700"] == "#7A1730"
+    assert prim["gold-400"] == "#E8B84A"
+    assert prim["gold-600"] == "#B07F22"
+    readme = (BRAND / "README.md").read_text("utf-8")
+    assert "| AIND-Bot | `icon/aind-bot-1024.png` | `#0C2233` |" in readme
+    assert "| CleverFox-Agent | `icon/cleverfox-agent-1024.png` | `#7A1730` |" in readme
+    assert prim["blue-900"] == "#0C2233" and prim["wine-700"] == "#7A1730"
+    assert "CleverFox-Agent" in (BRAND / "LICENSE").read_text("utf-8")

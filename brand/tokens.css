@@ -35,6 +35,9 @@
   --p-red-300: #FF8A95;
   --p-red-50: #FDECEF;
   --p-red-950: #381B24;
+  --p-wine-700: #7A1730;
+  --p-gold-400: #E8B84A;
+  --p-gold-600: #B07F22;
   --s-ground: var(--p-blue-50);
   --s-surface: var(--p-white);
   --s-raised: var(--p-blue-100);

@@ -19,8 +19,20 @@
 | `logo/<이름>-*-happy.svg` | 웃는 표정. 저장 완료 화면 |
 | `logo/<이름>-*-mini.svg` | 귀 달린 물건. 브라우저 탭 |
 | `logo/fox-face-*.svg` | 얼굴만. 작은 자리 |
-| `logo/aind-bot.svg`, `icon/aind-bot-1024.png` | AIND-Bot |
+| `logo/aind-bot.svg`, `icon/aind-bot-1024.png` | AIND-Bot(Renovate를 돌리는 GitHub App) |
+| `logo/cleverfox-agent.svg`, `icon/cleverfox-agent-1024.png` | CleverFox-Agent(에이전트의 GitHub App). 사용자가 고른 그림이라 모양을 바꾸지 않는다 |
 | `icon/` | 앱 아이콘(꽉 찬 네모)과 파비콘 |
+
+## 봇 로고
+
+두 봇의 로고는 GitHub App 설정 화면의 Display information에 올린다. 배경색(Badge background color)은 아래와 같다.
+
+| App | 이미지 | 배경색 |
+| --- | --- | --- |
+| AIND-Bot | `icon/aind-bot-1024.png` | `#0C2233` |
+| CleverFox-Agent | `icon/cleverfox-agent-1024.png` | `#7A1730` |
+
+CleverFox-Agent는 `build.py`의 `AGENT_SVG`가 원본이다. 색 가운데 `tokens.json`에 있는 것(와인 `wine-700`, 금 `gold-400` 등)만 원시값 이름으로 적고, 나머지는 원본 그대로다(aind#136).
 
 ## 이름과 물건
 
