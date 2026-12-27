@@ -63,7 +63,7 @@ Renovate가 갱신 PR을 연다. 일정을 두지 않아 감지되면 바로 열
 
 Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약 4시간 주기) 릴리스 뒤 몇 분씩 기다린다. 그래서 `.github/workflows/renovate.yml`이 Renovate를 GitHub Actions에서 직접 돌린다.
 
-- **이벤트:** 릴리스가 공개되면 바로. 보통 몇 분 안에 하위 저장소에 갱신 PR이 열리고 필수 검사 뒤 자동 병합된다.
+- **릴리스:** `just release`가 릴리스를 만든 뒤 main에서 바로 부른다. 보통 몇 분 안에 하위 저장소에 갱신 PR이 열리고 필수 검사 뒤 자동 병합된다. 릴리스 이벤트로 돌리지 않는 것은 그 실행이 태그에서 돌아 main 전용 키를 읽지 못하기 때문이다.
 - **대시보드:** aind의 Dependency Dashboard 체크박스를 누르면(사람의 이슈 편집) aind만 바로 돈다. Renovate 자신의 편집은 거른다.
 - **수동:** 하위 저장소의 대시보드 체크박스를 눌렀거나 지금 돌리고 싶으면 `just renovate`(하위 저장소에서 실행하면 그 저장소만, aind에서는 `just renovate owner/name` 또는 전부).
 - **정기:** 매일 07:00(KST). 놓친 것을 받는다.
@@ -75,7 +75,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 1. GitHub App(이름 AIND-Bot)을 만든다(Settings → Developer settings → GitHub Apps). 웹훅은 끈다. Repository 권한: Administration 읽기, Checks 읽기·쓰기, Commit statuses 읽기·쓰기, Contents 읽기·쓰기, Dependabot alerts 읽기, Issues 읽기·쓰기, Pull requests 읽기·쓰기, Workflows 읽기·쓰기(Metadata는 자동으로 읽기).
 2. App을 aind와 하위 저장소(vault, maat 등)에 설치한다. 새 프로젝트를 만들면 `scripts/github-settings.sh`가 이 설치 화면을 연다.
-3. aind 저장소에 Client ID를 변수 `AIND_BOT_CLIENT_ID`로 넣는다. 내려받은 비공개 키는 `just bot-key <키 파일 경로>`로 비밀 `AIND_BOT_PRIVATE_KEY`에 넣는다. 키 파일을 확인하고 비밀 넣기가 성공한 뒤에만 키 파일을 지우므로, 경로가 틀리면 아무것도 지우지 않고 멈춘다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
+3. aind 저장소에 Client ID를 변수 `AIND_BOT_CLIENT_ID`로 넣는다. 내려받은 비공개 키는 `just bot-key <키 파일 경로>`로 environment `aind-bot`의 비밀 `AIND_BOT_PRIVATE_KEY`에 넣는다. 이 environment는 `scripts/github-settings.sh`가 만들고 main에서 도는 실행만 들인다(브랜치에 올린 워크플로는 키를 읽지 못한다, ADR-0017). 키 파일을 확인하고 비밀 넣기가 성공한 뒤에만 키 파일을 지우므로, 경로가 틀리면 아무것도 지우지 않고 멈춘다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
 4. Mend Renovate 앱은 제거한다. Renovate 둘이 같은 저장소를 건드리면 서로 충돌한다.
 
 ## 구조

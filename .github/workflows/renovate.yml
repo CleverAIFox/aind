@@ -1,11 +1,11 @@
 name: renovate
 # Renovate를 Mend 앱 대신 여기서 직접 돌린다. 큐를 기다리지 않는다.
-# 이벤트(aind 릴리스 직후, 수동 실행, aind 대시보드 이슈 편집)가 주 경로이고, 매일 아침 정기 실행이 놓친 것을 맡는다.
+# 이벤트(수동 실행, aind 대시보드 이슈 편집)가 주 경로이고, 매일 아침 정기 실행이 놓친 것을 맡는다.
+# 릴리스 직후 실행은 just release가 main에서 수동 실행으로 부른다. 릴리스 이벤트는 태그에서 돌아
+# main 전용 environment(aind-bot)의 키를 읽을 수 없기 때문이다(ADR-0017).
 # 의존성 일정(schedule)은 두지 않는다. 감지되면 바로 PR이 열린다. 살아 있는지는 renovate-heartbeat.yml이 본다.
 # 대상은 AIND-Bot App이 설치된 저장소 전부다(aind 자신 포함).
 on:
-  release:
-    types: [published]
   # 대시보드 체크박스를 누르면 이슈가 편집된다. Renovate 자신의 편집은 아래 if가 거른다.
   issues:
     types: [edited]
@@ -27,6 +27,8 @@ jobs:
     if: >-
       github.event_name != 'issues' ||
       (github.event.issue.title == 'Dependency Dashboard' && (github.event.sender.type != 'Bot' || github.event.sender.login == 'cleverfox-agent[bot]'))
+    # AIND-Bot 키는 main에서 도는 실행만 읽는다. 브랜치에 올린 워크플로는 이 environment에 들어오지 못한다(ADR-0017).
+    environment: aind-bot
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:

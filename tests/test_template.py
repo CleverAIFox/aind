@@ -604,6 +604,27 @@ def test_renovate_runs_on_dashboard_edit_and_has_heartbeat() -> None:
     assert "schedule" in yaml.safe_load(beat).get(True, {})
 
 
+def test_aind_bot_key_lives_in_main_only_environment() -> None:
+    """AIND-Bot 키는 main 전용 environment에 있다(ADR-0017)."""
+    wf = yaml.safe_load((ROOT / ".github/workflows/renovate.yml").read_text("utf-8"))
+    triggers = wf.get("on", wf.get(True))
+    # 릴리스 이벤트는 태그에서 돌아 main 전용 environment에 들어가지 못한다.
+    assert "release" not in triggers
+    assert wf["jobs"]["renovate"]["environment"] == "aind-bot"
+    justfile = (ROOT / "justfile").read_text("utf-8")
+    assert "gh secret set AIND_BOT_PRIVATE_KEY --env aind-bot" in justfile
+    release = justfile.split("\nrelease version:\n", 1)[1].split("\n\n", 1)[0]
+    assert release.index("gh release create") < release.index(
+        "gh workflow run renovate.yml --ref main"
+    )
+    assert "--event workflow_dispatch" in release
+    assert "--event release" not in release
+    settings = (ROOT / "scripts/github-settings.sh").read_text("utf-8")
+    assert "environments/aind-bot" in settings
+    assert '"custom_branch_policies": true' in settings
+    assert '!= "branch:main"' in settings
+
+
 def test_justfile_can_run_renovate_now(repo: tuple[Path, dict]) -> None:
     """하위 저장소에서 just renovate로 aind의 Renovate 워크플로를 바로 돌린다."""
     path, _ = repo

@@ -42,6 +42,21 @@ if [[ -t 1 ]]; then
   fi
 fi
 
+# AIND-Bot 키를 담는 environment. main에서 도는 실행만 들어온다(ADR-0017).
+# 브랜치에 올린 워크플로가 키를 읽지 못하게 한다. 비밀은 just bot-key로 넣는다.
+gh api -X PUT 'repos/{owner}/{repo}/environments/aind-bot' --input - >/dev/null <<'JSON'
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}
+JSON
+if ! gh api 'repos/{owner}/{repo}/environments/aind-bot/deployment-branch-policies' --jq '.branch_policies[].name' | grep -qx main; then
+  gh api -X POST 'repos/{owner}/{repo}/environments/aind-bot/deployment-branch-policies' -f name=main -f type=branch >/dev/null
+fi
+envs=$(gh api 'repos/{owner}/{repo}/environments/aind-bot/deployment-branch-policies' --jq '[.branch_policies[] | "\(.type):\(.name)"] | join(",")')
+if [[ "$envs" != "branch:main" ]]; then
+  echo "environment 확인 실패: aind-bot에 main 말고 들어올 수 있는 곳이 있습니다($envs)."
+  exit 1
+fi
+echo "environment 확인: aind-bot은 main에서만 열림"
+
 # main 룰셋(이미 있으면 갱신)
 id=$(gh api 'repos/{owner}/{repo}/rulesets' --jq '.[] | select(.name=="main") | .id')
 if [[ -n "$id" ]]; then
