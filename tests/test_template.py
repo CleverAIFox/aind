@@ -238,6 +238,34 @@ def test_inbox_rules_and_recipe(repo: tuple[Path, dict]) -> None:
     assert "gh label create 급함" in settings
 
 
+URGENT_RULES = [
+    "1. main이나 자동 검사가 깨졌다",
+    "2. 비밀값이 샜거나 데이터를 잃을 수 있다",
+    "3. 다른 저장소가 이것 때문에 멈췄고, 돌아갈 방법이 없다",
+]
+
+
+def test_urgent_label_has_three_reasons(repo: tuple[Path, dict]) -> None:
+    """급함 기준 셋이 AGENTS.md와 이슈 양식(필수 칸)에 같은 말로 있다."""
+    path, answers = repo
+    agents = (path / "AGENTS.md").read_text("utf-8")
+    for rule in URGENT_RULES:
+        assert f"  {rule}." in agents, rule
+    assert "등급은 늘리지 않는다" in agents
+    forms = ["task.yml"]
+    if answers["kind"] == "code":
+        forms += ["feature.yml", "bug.yml"]
+    for name in forms:
+        doc = yaml.safe_load((path / ".github/ISSUE_TEMPLATE" / name).read_text())
+        field = next(f for f in doc["body"] if f.get("id") == "urgent")
+        assert field["attributes"]["options"] == ["해당 없음", *URGENT_RULES], name
+        assert field["validations"]["required"] is True
+        own = ROOT / ".github/ISSUE_TEMPLATE" / name
+        assert own.read_text("utf-8") == (
+            path / ".github/ISSUE_TEMPLATE" / name
+        ).read_text("utf-8")
+
+
 def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
     """폴더는 git 추적과 .tmp/ 두 종류다. private/는 무시하지 않는다(ADR-0002)."""
     path, _ = repo
