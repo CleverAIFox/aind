@@ -1,0 +1,9 @@
+# 승인 구역(ADR-0017): 아래 파일의 변경은 주인이 GitHub에서 승인해야 합쳐진다.
+# 룰셋 review(코드 소유자 검토)를 켠 저장소에서만 막는다. 켜기 전에는 검토 요청만 간다.
+# AIND-Bot의 템플릿 갱신은 review의 우회로 들어온다(aind에서 이미 승인했다).
+/.claude/ @{{ owner }}
+/.github/ @{{ owner }}
+/AGENTS.md @{{ owner }}
+/docs/adr/ @{{ owner }}
+/renovate.json @{{ owner }}
+/scripts/github-settings.sh @{{ owner }}

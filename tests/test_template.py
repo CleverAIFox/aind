@@ -59,6 +59,7 @@ COMMON_FILES = {
     "docs/guides/commit.md",
     "docs/guides/readme.md",
     ".github/ruleset.json",
+    ".github/CODEOWNERS",
     ".github/PULL_REQUEST_TEMPLATE.md",
     ".github/ISSUE_TEMPLATE/config.yml",
     ".github/ISSUE_TEMPLATE/task.yml",
@@ -623,6 +624,51 @@ def test_aind_bot_key_lives_in_main_only_environment() -> None:
     assert "environments/aind-bot" in settings
     assert '"custom_branch_policies": true' in settings
     assert '!= "branch:main"' in settings
+
+
+def test_approval_zone_and_renovate_merge(repo: tuple[Path, dict]) -> None:
+    """승인 구역이 CODEOWNERS에 있고, Renovate는 스스로 병합한다(ADR-0017, #112)."""
+    path, answers = repo
+    owners = (path / ".github/CODEOWNERS").read_text("utf-8")
+    zone = [
+        "/.claude/",
+        "/.github/",
+        "/AGENTS.md",
+        "/docs/adr/",
+        "/renovate.json",
+        "/scripts/github-settings.sh",
+    ]
+    for p in zone:
+        assert f"\n{p} @{answers.get('owner', 'CleverAIFox')}\n" in owners
+    renovate = json.loads((path / "renovate.json").read_text("utf-8"))
+    assert renovate["platformAutomerge"] is False
+    assert renovate["automerge"] is True
+
+
+def test_aind_approval_zone_covers_template() -> None:
+    """aind의 구역은 하위 저장소로 퍼지는 템플릿 쪽 짝까지 덮는다."""
+    owners = (ROOT / ".github/CODEOWNERS").read_text("utf-8")
+    rendered = (ROOT / "template/.github/CODEOWNERS.jinja").read_text("utf-8")
+    for line in rendered.splitlines():
+        if line.startswith("/"):
+            assert line.replace("{{ owner }}", "CleverAIFox") in owners
+    for p in (
+        "/copier.yml",
+        "/template/.claude/",
+        "/template/.github/",
+        "/template/AGENTS.md.jinja",
+        "/template/renovate.json",
+        "/template/scripts/github-settings.sh.jinja",
+    ):
+        assert f"\n{p} @CleverAIFox\n" in owners
+    assert (
+        json.loads((ROOT / "renovate.json").read_text("utf-8"))["platformAutomerge"]
+        is False
+    )
+    wf = yaml.safe_load((ROOT / ".github/workflows/renovate.yml").read_text("utf-8"))
+    crons = [s["cron"] for s in wf.get("on", wf.get(True))["schedule"]]
+    # 07:00 KST가 PR을 열고 08:00 KST가 합친다.
+    assert crons == ["0 22 * * *", "0 23 * * *"]
 
 
 def test_justfile_can_run_renovate_now(repo: tuple[Path, dict]) -> None:
