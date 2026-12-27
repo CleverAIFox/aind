@@ -59,7 +59,7 @@ Claude Code와 Hermes Agent 모두 Agent Skills 형식(`SKILL.md`)을 쓰지만 
 - 이슈: CleverAIFox/aind#32, CleverAIFox/aind#21
 - 원고: 「Skills 운영」(2026-12-21). 3·4번만 여기에, 1·2·5번은 CleverAIFox/vault#68
 - 근거 색인: CleverAIFox/vault#37
-- 근거 노트(#117): [Hermes Agent Skills](https://github.com/CleverAIFox/vault/blob/main/60-sources/Hermes%20Agent%20Skills.md), [Agent Skills 형식(agentskills.io)](https://github.com/CleverAIFox/vault/blob/main/60-sources/Agent%20Skills%20%ED%98%95%EC%8B%9D%28agentskills.io%29.md). Claude Code Skills 문서는 노트 없음(CleverAIFox/vault#167)
+- 근거 노트(#117): [Hermes Agent Skills](https://github.com/CleverAIFox/vault/blob/main/60-sources/Hermes%20Agent%20Skills.md), [Agent Skills 형식(agentskills.io)](https://github.com/CleverAIFox/vault/blob/main/60-sources/Agent%20Skills%20%ED%98%95%EC%8B%9D%28agentskills.io%29.md), [Skills 위치와 읽기(Claude Code)](https://github.com/CleverAIFox/vault/blob/main/60-sources/Skills%20%EC%9C%84%EC%B9%98%EC%99%80%20%EC%9D%BD%EA%B8%B0%28Claude%20Code%29.md)(#127)
 
 ## 면접 한 문장
 
