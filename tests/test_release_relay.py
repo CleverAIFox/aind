@@ -59,8 +59,11 @@ if args[:2] == ["pr", "list"] and "--head" in args:
 elif args[:2] == ["pr", "list"]:
     print(json.dumps(info.get("prs", [])))
 elif args[:2] == ["pr", "checks"]:
-    for name in info.get("failed", []):
-        print(name)
+    checks = [{"name": n, "bucket": "fail"} for n in info.get("failed", [])]
+    print(json.dumps(checks + info.get("checks", [])))
+elif args[:2] == ["workflow", "run"]:
+    with open(os.environ["GH_STATE"] + ".log", "a") as log:
+        log.write(" ".join(args) + "\\n")
 """
 
 
@@ -276,6 +279,60 @@ def test_follow_reports_each_repo_and_keeps_going(tmp_path: Path) -> None:
     assert "| o/dirty | #5 | 병합됨 | 건너뜀 | 커밋하지 않은 파일 1개가 있어" in out
     assert "| o/nopath | #6 | 병합됨 | 건너뜀 | 로컬 폴더 없음:" in out
     assert (tmp_path / "l/dirty/draft.md").exists()
+
+
+def test_follow_nudges_renovate_when_checks_pass_without_automerge(
+    tmp_path: Path,
+) -> None:
+    """자동 병합 없이 검사를 통과한 PR이면 Renovate를 다시 부른다(ADR-0017)."""
+    title = "chore(deps): update dependency aind to v0.8.0"
+    passed = [{"name": "check", "bucket": "pass"}]
+    state = {
+        "o/own": {
+            "prs": [
+                {
+                    "number": 1,
+                    "state": "OPEN",
+                    "title": title,
+                    "headRefName": "renovate/aind",
+                    "autoMergeRequest": None,
+                }
+            ],
+            "checks": passed,
+        },
+        "o/gh": {
+            "prs": [
+                {
+                    "number": 2,
+                    "state": "OPEN",
+                    "title": title,
+                    "headRefName": "renovate/aind",
+                    "autoMergeRequest": {"m": 1},
+                }
+            ],
+            "checks": passed,
+        },
+        "o/wait": {
+            "prs": [
+                {
+                    "number": 3,
+                    "state": "OPEN",
+                    "title": title,
+                    "headRefName": "renovate/aind",
+                    "autoMergeRequest": None,
+                }
+            ],
+            "checks": [{"name": "check", "bucket": "pending"}],
+        },
+    }
+    env = env_for(tmp_path, ["o/own", "o/gh", "o/wait"], state)
+    res = relay(env, "follow", "0.8.0")
+    assert res.returncode == 1
+    log = (tmp_path / "gh.json.log").read_text("utf-8").splitlines()
+    # 한 번 부른 뒤에는 AIND_NUDGE_EVERY(기본 300초) 동안 다시 부르지 않는다.
+    assert log == [
+        "workflow run renovate.yml -R CleverAIFox/aind --ref main -f repo=o/own"
+    ]
 
 
 def test_follow_succeeds_with_result_only(tmp_path: Path) -> None:

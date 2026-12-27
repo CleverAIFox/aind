@@ -180,11 +180,18 @@ def test_run_passes_token_only_to_the_command(
     assert run(tmp_path, "store", str(key)).returncode == 0
     probe = (
         "import os; e = os.environ; "
-        "print(len(e['GH_TOKEN']), e['GITHUB_TOKEN'] == e['GH_TOKEN'])"
+        "print(len(e['GH_TOKEN']), e['GITHUB_TOKEN'] == e['GH_TOKEN'], "
+        "e['GIT_AUTHOR_NAME'], e['GIT_COMMITTER_EMAIL'])"
     )
     res = run(tmp_path, "run", sys.executable, "-c", probe, api_url=url)
     assert res.returncode == 0, res.stderr
-    assert res.stdout.split() == [str(len(TOKEN)), "True"]
+    # 커밋도 사용자 계정이 아니라 App 계정 이름으로 남는다.
+    assert res.stdout.split() == [
+        str(len(TOKEN)),
+        "True",
+        "cleverfox-agent[bot]",
+        "374241119+cleverfox-agent[bot]@users.noreply.github.com",
+    ]
     assert TOKEN not in res.stdout + res.stderr
     assert [(r["method"], r["path"]) for r in seen] == [
         ("GET", "/app/installations"),

@@ -16,6 +16,10 @@ follow <버전>
     기다린다. 병합되면 로컬 폴더에서 ``just sync``. 커밋하지 않은 파일이 있으면
     sync하지 않고 알린다.
     한 저장소가 실패해도 나머지는 계속하고, 끝에 결과표 하나를 낸다.
+    PR이 GitHub 자동 병합 없이(``platformAutomerge: false``) 열려 있고 필수 검사가
+    모두 통과했으면, 병합할 Renovate를 그 저장소에 대해 다시 부른다. Renovate는 다음
+    실행에서 스스로 병합 API를 부르기 때문이다(ADR-0017). 같은 PR에는
+    ``AIND_NUDGE_EVERY``초(기본 300)에 한 번만 부른다.
 
 성공하면 결과만, 실패하면 멈춘 단계와 이유만 보여 준다(ADR-0010).
 """
@@ -199,6 +203,7 @@ class Follow:
     sync: str = "-"
     reason: str = ""
     done: bool = False
+    nudged: float = float("-inf")
 
 
 def find_pr(name: str, version: str) -> dict | None:
@@ -215,7 +220,7 @@ def find_pr(name: str, version: str) -> dict | None:
             "--limit",
             "30",
             "--json",
-            "number,state,title,headRefName",
+            "number,state,title,headRefName,autoMergeRequest",
         ]
     )
     for pr in json.loads(out):
@@ -226,24 +231,54 @@ def find_pr(name: str, version: str) -> dict | None:
     return None
 
 
-def failed_checks(name: str, number: int) -> list[str]:
-    """실패하거나 취소된 필수 검사 이름."""
-    out = rp.run(
+def required_checks(name: str, number: int) -> list[dict]:
+    """필수 검사마다 이름과 상태(bucket: pass, fail, pending, skipping, cancel)."""
+    try:
+        out = rp.run(
+            [
+                "gh",
+                "pr",
+                "checks",
+                str(number),
+                "-R",
+                name,
+                "--required",
+                "--json",
+                "name,bucket",
+            ]
+        )
+    except rp.Failed as e:
+        # 검사가 아직 하나도 등록되지 않았으면 gh가 오류를 낸다. 기다린다.
+        if "no required checks" in str(e) or "no checks" in str(e):
+            return []
+        raise
+    return json.loads(out or "[]")
+
+
+def nudge(f: Follow, pr: dict, checks: list[dict]) -> None:
+    """자동 병합 없이 검사를 통과한 PR이면 Renovate를 그 저장소에 대해 다시 부른다."""
+    if pr.get("autoMergeRequest") or not checks:
+        return
+    if any(c["bucket"] not in ("pass", "skipping") for c in checks):
+        return
+    every = float(os.environ.get("AIND_NUDGE_EVERY", "300"))
+    if time.monotonic() - f.nudged < every:
+        return
+    rp.run(
         [
             "gh",
-            "pr",
-            "checks",
-            str(number),
+            "workflow",
+            "run",
+            "renovate.yml",
             "-R",
-            name,
-            "--required",
-            "--json",
-            "name,bucket",
-            "--jq",
-            '.[] | select(.bucket == "fail" or .bucket == "cancel") | .name',
+            "CleverAIFox/aind",
+            "--ref",
+            "main",
+            "-f",
+            f"repo={f.repo.name}",
         ]
     )
-    return [x for x in out.splitlines() if x]
+    f.nudged = time.monotonic()
 
 
 def step(f: Follow, version: str) -> None:
@@ -257,9 +292,13 @@ def step(f: Follow, version: str) -> None:
             f.merged, f.reason, f.done = "실패", "갱신 PR이 병합되지 않고 닫힘", True
             return
         if pr["state"] == "OPEN":
-            if bad := failed_checks(f.repo.name, pr["number"]):
+            checks = required_checks(f.repo.name, pr["number"])
+            bad = [c["name"] for c in checks if c["bucket"] in ("fail", "cancel")]
+            if bad:
                 f.merged, f.done = "실패", True
                 f.reason = f"필수 검사 실패: {', '.join(bad)}"
+                return
+            nudge(f, pr, checks)
             return
         f.merged = "병합됨"
         local_sync(f)

@@ -12,6 +12,8 @@
 - 토큰을 만들 때 키는 파이프로 ``openssl``에 넘겨 JWT에 서명한다. 임시 파일은
   쓰지 않는다.
 - 설치 토큰은 명령 하나를 돌리는 동안만 환경 변수 ``GH_TOKEN``, ``GITHUB_TOKEN``에 둔다.
+  git의 자격 증명 도우미 ``gh auth git-credential``도 이 값을 쓰므로 ``git push``도 App
+  이름으로 올라간다. 커밋 작성자와 커미터도 App 계정(``BOT_NAME``)으로 둔다.
 
 키체인 명령은 환경 변수 AIND_SECURITY로, GitHub API 주소는 AIND_GITHUB_API로 바꿀 수
 있다(시험용). 표준 라이브러리와 macOS의 ``security``, ``openssl``만 쓴다.
@@ -34,6 +36,10 @@ from pathlib import Path
 APP_ID = "6416964"  # CleverFox-Agent(사용자 등록 2026-12-27). 비밀값이 아니다.
 OWNER = "CleverAIFox"  # 설치된 계정
 KEY_SERVICE = "cleverfox-agent-private-key"
+# run으로 만든 커밋의 작성자. 사용자 계정의 커밋으로 보이지 않게 한다(ADR-0017).
+# GitHub의 봇 noreply 주소 형식: <사용자 id>+<로그인>@users.noreply.github.com.
+BOT_NAME = "cleverfox-agent[bot]"
+BOT_EMAIL = "374241119+cleverfox-agent[bot]@users.noreply.github.com"
 API = os.environ.get("AIND_GITHUB_API", "https://api.github.com")
 
 
@@ -187,6 +193,8 @@ def main(argv: list[str]) -> int:
         if len(argv) >= 2 and argv[0] == "run":
             env = {**os.environ, "GH_TOKEN": token()}
             env["GITHUB_TOKEN"] = env["GH_TOKEN"]
+            for who in ("AUTHOR", "COMMITTER"):
+                env[f"GIT_{who}_NAME"], env[f"GIT_{who}_EMAIL"] = BOT_NAME, BOT_EMAIL
             return subprocess.run(argv[1:], env=env).returncode
     except Failed as e:
         print(f"실패: {e}", file=sys.stderr)
