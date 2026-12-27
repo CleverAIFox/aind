@@ -7,6 +7,7 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from dataclasses import dataclass
 from pathlib import Path
@@ -47,7 +48,7 @@ def run(
     timeout: float | None = None,
     env: dict[str, str] | None = None,
 ) -> str:
-    """명령을 돌려 표준 출력을 돌려준다. 실패나 시간 초과는 Failed(마지막 오류 줄)."""
+    """명령을 돌려 표준 출력을 돌려준다. 실패나 시간 초과는 Failed(까닭 한 줄)."""
     try:
         res = subprocess.run(
             cmd,
@@ -63,9 +64,23 @@ def run(
     except FileNotFoundError as e:
         raise Failed(f"{cmd[0]}: 명령이 없음") from e
     if res.returncode != 0:
-        lines = [x for x in (res.stderr + "\n" + res.stdout).splitlines() if x.strip()]
-        raise Failed(lines[-1].strip() if lines else f"종료 코드 {res.returncode}")
+        raise Failed(error_line(res.stderr, res.stdout, res.returncode))
     return res.stdout
+
+
+def error_line(stderr: str, stdout: str, code: int) -> str:
+    """실패한 명령의 까닭 한 줄.
+
+    표준 오류의 마지막 줄을 먼저 쓴다. 표준 출력을 뒤에 붙여 고르면 git의 진행 문구
+    (예: "Your branch is up to date")가 진짜 오류를 가린다. just가 덧붙이는
+    "error: Recipe ... failed" 줄은 까닭이 아니라서 건너뛴다.
+    """
+    recipe = re.compile(r"^error: [Rr]ecipe `[^`]*` failed")
+    errors = [x.strip() for x in stderr.splitlines() if x.strip()]
+    causes = [x for x in errors if not recipe.match(x)]
+    outputs = [x.strip() for x in stdout.splitlines() if x.strip()]
+    pick = causes or errors or outputs
+    return pick[-1] if pick else f"종료 코드 {code}"
 
 
 def table(header: list[str], rows: list[list[str]]) -> str:

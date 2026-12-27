@@ -73,3 +73,29 @@ def test_cli_uses_aind_repos(tmp_path: Path) -> None:
     assert path.read_text("utf-8").count("tester/fresh") == 1
     bad = subprocess.run([sys.executable, str(SCRIPT)], env=env, capture_output=True)
     assert bad.returncode == 2
+
+
+def test_failure_shows_real_error_not_progress(tmp_path: Path) -> None:
+    """까닭은 표준 오류에서 고르고 just의 recipe 줄과 진행 문구는 쓰지 않는다."""
+    script = tmp_path / "fail.sh"
+    script.write_text(
+        "#!/bin/sh\n"
+        "echo \"Already on 'main'\" >&2\n"
+        "echo 'Your branch is up to date with origin/main.'\n"
+        "echo 'fatal: Unable to create index.lock: File exists.' >&2\n"
+        "echo 'error: Recipe `sync` failed on line 3 with exit code 128' >&2\n"
+        "exit 1\n",
+        "utf-8",
+    )
+    script.chmod(0o755)
+    try:
+        repos.run([str(script)])
+    except repos.Failed as e:
+        assert str(e) == "fatal: Unable to create index.lock: File exists."
+    else:
+        raise AssertionError("실패를 알리지 않았다")
+
+
+def test_failure_falls_back_to_stdout_then_code() -> None:
+    assert repos.error_line("", "마지막 출력\n", 2) == "마지막 출력"
+    assert repos.error_line("", "", 2) == "종료 코드 2"
