@@ -749,7 +749,7 @@ def run_ship(
         ["just", "ship", "docs: 메모 추가", evidence],
         cwd=path,
         env=env,
-        input="y\n",
+        input="y\n없음: 시험\n",
         capture_output=True,
         text=True,
     )
@@ -803,6 +803,7 @@ def test_ship_puts_evidence_in_pr_body(tmp_path: Path) -> None:
     assert "pr create --title docs: 메모 추가 --body-file" in calls
     assert "--fill" not in calls
     assert "## 근거\n\nCleverAIFox/vault#38" in calls
+    assert "## 계기가 된 실패\n\n없음: 시험" in calls
 
 
 @pytest.mark.parametrize("evidence", ["없음", "없음:", "  "])
@@ -825,16 +826,64 @@ EVIDENCE_CASES = [
 ]
 
 
-@pytest.mark.parametrize(("body", "ok"), EVIDENCE_CASES)
-def test_pr_evidence_rule(guarded: Path, body: str, ok: bool) -> None:
-    """근거 칸은 비어 있으면 안 되고, "없음"이면 이유가 있어야 한다."""
-    result = subprocess.run(
-        ["python3", str(guarded / "scripts/pr_evidence.py")],
+def run_pr_evidence(repo: Path, body: str) -> subprocess.CompletedProcess[str]:
+    """생성된 저장소의 pr_evidence.py로 본문을 검사한다."""
+    return subprocess.run(
+        ["python3", str(repo / "scripts/pr_evidence.py")],
         input=body,
         capture_output=True,
         text=True,
     )
+
+
+VALID_CAUSE = "\n## 계기가 된 실패\n\n없음: 새 기능\n"
+
+
+@pytest.mark.parametrize(("body", "ok"), EVIDENCE_CASES)
+def test_pr_evidence_rule(guarded: Path, body: str, ok: bool) -> None:
+    """근거 칸은 비어 있으면 안 되고, "없음"이면 이유가 있어야 한다."""
+    result = run_pr_evidence(guarded, body + VALID_CAUSE)
     assert (result.returncode == 0) == ok, result.stderr
+
+
+CAUSE_CASES = [
+    ("CleverAIFox/vault#157", True),
+    ("https://github.com/CleverAIFox/vault/issues/157", True),
+    ("[노트](https://github.com/CleverAIFox/vault/blob/main/50-incidents/a.md)", True),
+    ("없음: 새 기능", True),
+    ("없음", False),
+    ("없음:", False),
+    ("<!-- 설명 -->", False),
+    ("#12", False),
+    ("그냥", False),
+]
+
+
+@pytest.mark.parametrize(("text", "ok"), CAUSE_CASES)
+def test_pr_cause_rule(guarded: Path, text: str, ok: bool) -> None:
+    """계기가 된 실패 칸은 vault 노트·이슈를 가리키거나 "없음: 까닭"이다(#120)."""
+    body = f"## 근거\n\n없음: 시험\n\n## 계기가 된 실패\n\n{text}\n\n## 시험\n\nok\n"
+    result = run_pr_evidence(guarded, body)
+    assert (result.returncode == 0) == ok, result.stderr
+
+
+def test_pr_cause_section_required(guarded: Path) -> None:
+    """칸이 아예 없으면 실패하고 무엇을 적을지 알려 준다."""
+    result = run_pr_evidence(guarded, "## 근거\n\nCleverAIFox/vault#38\n")
+    assert result.returncode == 1
+    assert "계기가 된 실패" in result.stderr
+
+
+def test_pr_templates_and_agents_ask_for_cause() -> None:
+    """PR 양식(aind, 템플릿)에 칸이 있고, AGENTS.md에 규칙이 한 줄 있다(#120)."""
+    for rel in (".github", "template/.github"):
+        text = (ROOT / rel / "PULL_REQUEST_TEMPLATE.md").read_text("utf-8")
+        assert "## 계기가 된 실패" in text, rel
+        assert run_pr_evidence(ROOT / "template", text).returncode == 1, rel
+    for rel in ("AGENTS.md", "template/AGENTS.md.jinja"):
+        text = (ROOT / rel).read_text("utf-8")
+        line = next(ln for ln in text.splitlines() if "「계기가 된 실패」" in ln)
+        assert "prevented_by" in line and "없음: 까닭" in line, rel
 
 
 def test_ci_checks_pr_evidence_in_pr_title_job(repo: tuple[Path, dict]) -> None:
