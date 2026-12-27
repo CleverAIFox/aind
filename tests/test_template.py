@@ -49,6 +49,7 @@ COMMON_FILES = {
     "scripts/clean.py",
     "scripts/prune_branches.py",
     "scripts/inbox.py",
+    "scripts/upstream.py",
     "scripts/skills.py",
     "scripts/pr_evidence.py",
     "scripts/keychain.py",
