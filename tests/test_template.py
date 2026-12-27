@@ -408,6 +408,38 @@ def test_hooks_pass_on_fresh_repo(repo: tuple[Path, dict]) -> None:
     )
 
 
+@pytest.mark.slow
+def test_biome_hook_runs_inside_node_dir(tmp_path: Path) -> None:
+    """node 층이 하위 폴더면 그 폴더의 biome.json(root: true)으로 훅이 통과한다(#128).
+
+    루트에서 돌리면 "nested root configuration" 오류로 실패하던 경우다.
+    """
+    path = render(
+        tmp_path / "repo",
+        {"kind": "code", "languages": ["node"], "node_dir": "frontend"},
+    )
+    web = path / "frontend"
+    web.mkdir(exist_ok=True)
+    (web / "biome.json").write_text('{\n\t"root": true\n}\n', encoding="utf-8")
+    (web / "a.ts").write_text("const a   = 1\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q", "-b", "work"], cwd=path, check=True)
+    subprocess.run(["git", "add", "-A"], cwd=path, check=True)
+
+    def run() -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            ["pre-commit", "run", "biome-check", "--all-files"],
+            cwd=path,
+            capture_output=True,
+            text=True,
+        )
+
+    run()  # 첫 실행은 형식을 고치고 실패로 끝난다.
+    result = run()
+    assert result.returncode == 0, result.stdout
+    assert "nested root" not in result.stdout
+    assert (web / "a.ts").read_text(encoding="utf-8") == "const a = 1;\n"
+
+
 FAKE_GH = """#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in

@@ -87,6 +87,11 @@ repos:
     rev: v2.6.11
     hooks:
       - id: biome-check
+{%- if node_dir != '.' %}
+        # 루트에서 돌면 Biome가 루트를 기본 설정으로 보고 {{ node_dir }}/biome.json(root: true)을 중첩 루트로 거부한다.
+        # CI(node.yml)처럼 {{ node_dir }} 안에서 돌린다(#128). 인자는 원래 훅의 것과 같다.
+        entry: bash -c 'cd "{{ node_dir }}" && exec biome check --write --files-ignore-unknown=true --no-errors-on-unmatched "${@#{{ node_dir }}/}"' --
+{%- endif %}
         files: ^{% if node_dir != '.' %}{{ node_dir }}/{% endif %}.*\.(jsx?|tsx?|c(js|ts)|m(js|ts)|jsonc?|css)$
 {%- if node_dir == '.' %}
         # 템플릿이 관리하는 JSON은 Biome 형식 대상에서 뺀다.
