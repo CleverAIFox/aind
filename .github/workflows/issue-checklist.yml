@@ -8,7 +8,8 @@ permissions:
 jobs:
   checklist:
     # 봇이 만든 이슈(Dependency Dashboard 등)는 건드리지 않는다. 스크립트도 한 번 더 거른다.
-    if: github.event.issue.user.type != 'Bot'
+    # 에이전트 App(cleverfox-agent)의 이슈는 주인과 같게 본다(aind#112).
+    if: github.event.issue.user.type != 'Bot' || github.event.issue.user.login == 'cleverfox-agent[bot]'
     runs-on: ubuntu-latest
     permissions:
       contents: read

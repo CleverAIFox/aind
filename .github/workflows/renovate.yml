@@ -26,7 +26,7 @@ jobs:
   renovate:
     if: >-
       github.event_name != 'issues' ||
-      (github.event.issue.title == 'Dependency Dashboard' && github.event.sender.type != 'Bot')
+      (github.event.issue.title == 'Dependency Dashboard' && (github.event.sender.type != 'Bot' || github.event.sender.login == 'cleverfox-agent[bot]'))
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
