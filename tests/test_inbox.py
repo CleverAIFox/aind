@@ -27,6 +27,17 @@ elif a[:2] == ["pr", "list"]:
     print(json.dumps(state.get("prs", [])))
 elif a[:2] == ["release", "list"]:
     print(json.dumps([{"tagName": t} for t in state.get("tags", [])][:1]))
+elif a[0] == "api" and ("/alerts?" in a[1] or a[1].endswith("/default-setup")):
+    kind = a[1].split("?")[0].split("/")[3]
+    alerts = state.get("alerts", {})
+    if a[1].endswith("/default-setup"):
+        print(json.dumps({"state": alerts.get("setup", "configured")}))
+        sys.exit(0)
+    answer = alerts.get(kind, [])
+    if isinstance(answer, str):
+        print("gh: " + answer, file=sys.stderr)
+        sys.exit(1)
+    print(json.dumps(answer))
 elif a[0] == "api":
     print(json.dumps({"state": state.get("other", {}).get(a[1], "closed")}))
 else:
@@ -269,3 +280,65 @@ def test_agent_name_is_the_same_everywhere() -> None:
         text = (ROOT / rel).read_text("utf-8")
         line = next(ln for ln in text.splitlines() if "cleverfox-agent" in ln)
         assert "사용자 승인" in line, rel
+
+
+def test_high_alerts_come_first(tmp_path: Path) -> None:
+    """High 이상 경보와 비밀값 경보가 할 일보다 먼저 나온다(aind#142)."""
+
+    def code(n: int, level: str) -> dict:
+        return {
+            "number": n,
+            "rule": {"id": "py/redos", "security_severity_level": level},
+            "most_recent_instance": {"location": {"path": "b.py", "start_line": 9}},
+        }
+
+    state = {
+        "issues": [issue(1, "할 일 하나")],
+        "alerts": {
+            "code-scanning": [code(3, "high"), code(2, "medium")],
+            "dependabot": [
+                {
+                    "number": 7,
+                    "security_advisory": {"severity": "critical", "summary": "RCE"},
+                    "dependency": {"package": {"name": "lib"}},
+                }
+            ],
+            "secret-scanning": [{"number": 1, "secret_type_display_name": "AWS"}],
+        },
+    }
+    code_, out = run_inbox(tmp_path, state)
+    assert code_ == 0, out
+    title = "보안 경보(High 이상과 키 노출, 맨 먼저 본다):"
+    assert out.index(title) < out.index("할 일(")
+    assert part(out, title).splitlines() == [
+        "- 코드 검사 #3 high py/redos b.py:9",
+        "- 의존성 #7 critical lib RCE",
+        "- 비밀값 #1 비밀값 AWS",
+    ]
+
+
+def test_unreadable_alerts_say_why(tmp_path: Path) -> None:
+    """경보를 못 읽으면 "없음"이 아니라 "못 읽음"과 까닭이 나오고, 나머지는 그대로다."""
+    state = {
+        "issues": [issue(1, "할 일 하나")],
+        "alerts": {
+            "code-scanning": "Resource not accessible by integration (HTTP 403)",
+            "dependabot": "Dependabot alerts are disabled. (HTTP 403)",
+        },
+    }
+    code_, out = run_inbox(tmp_path, state)
+    assert code_ == 0, out
+    lines = part(out, "보안 경보(High 이상과 키 노출, 맨 먼저 본다):").splitlines()
+    assert lines == [
+        "- 코드 검사 못 읽음: App 권한 없음"
+        "(저장소 권한 Code scanning alerts 읽기가 필요하다)",
+        "- 의존성 못 읽음: 이 저장소에서 꺼져 있다",
+    ]
+    assert "#1 할 일 하나" in part(out, "할 일(")
+
+
+def test_no_alerts_is_none(tmp_path: Path) -> None:
+    """경보가 없으면 "없음"."""
+    code_, out = run_inbox(tmp_path, {})
+    assert code_ == 0, out
+    assert part(out, "보안 경보(High 이상과 키 노출, 맨 먼저 본다):") == "- 없음"

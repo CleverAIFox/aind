@@ -4,6 +4,8 @@
 세션끼리 직접 인계하지 않고 GitHub에 남은 것만 보고 일한다(AGENTS.md "저장소끼리
 주고받기"). 보여 주는 것:
 
+- 보안 경보: 열린 경보 가운데 등급 High 이상(코드 검사, 의존성)과 비밀값 경보. 할 일보다
+  먼저 보인다. 읽지 못한 종류는 "없음"이 아니라 "못 읽음: 까닭"으로 보인다(aind#142).
 - 할 일: 저장소 주인이 쓴 열린 이슈. 라벨 "급함" 먼저, 그다음 오래된 것 순서다.
   본문의 선행(``선행: #번호``, 양식의 "선행" 칸)이 열려 있으면 뒤로 보낸다.
 - 들어온 초안 PR: 주인이 올린 초안 PR.
@@ -44,6 +46,16 @@ DEPENDS = re.compile(
 )
 COMMIT = re.compile(r"^_commit:\s*(\S+)\s*$", re.M)
 SOURCE = re.compile(r"^_src_path:\s*(\S+)\s*$", re.M)
+
+
+# 경보 종류: (API 경로 이름, 보일 이름, 읽는 데 필요한 App 권한 이름)
+ALERT_KINDS = (
+    ("code-scanning", "코드 검사", "Code scanning alerts"),
+    ("dependabot", "의존성", "Dependabot alerts"),
+    ("secret-scanning", "비밀값", "Secret scanning alerts"),
+)
+HIGH = ("critical", "high")
+PAGE = 100
 
 
 class Failed(Exception):
@@ -113,6 +125,101 @@ def by_owner(thing: dict, owner: str) -> bool:
     """주인이나 에이전트 App이 썼나. 둘 다 할 일로 읽는다(aind#112)."""
     name = login(thing)
     return name == owner or is_agent(name)
+
+
+@dataclass
+class Alerts:
+    """경보 종류 하나의 열린 경보. ``items``가 None이면 못 읽었고 ``why``가 까닭이다."""
+
+    kind: str
+    label: str
+    items: list[dict] | None
+    why: str = ""
+
+
+def severity(kind: str, alert: dict) -> str:
+    """경보 등급. 비밀값 경보는 등급이 없어 "비밀값"."""
+    if kind == "code-scanning":
+        rule = alert.get("rule") or {}
+        return rule.get("security_severity_level") or rule.get("severity") or "?"
+    if kind == "dependabot":
+        return (alert.get("security_advisory") or {}).get("severity") or "?"
+    return "비밀값"
+
+
+def where(kind: str, alert: dict) -> str:
+    """경보가 가리키는 것을 짧게."""
+    if kind == "code-scanning":
+        loc = (alert.get("most_recent_instance") or {}).get("location") or {}
+        rule = (alert.get("rule") or {}).get("id", "?")
+        return f"{rule} {loc.get('path', '?')}:{loc.get('start_line', '?')}"
+    if kind == "dependabot":
+        pkg = ((alert.get("dependency") or {}).get("package") or {}).get("name", "?")
+        summary = (alert.get("security_advisory") or {}).get("summary", "")
+        return f"{pkg} {summary}".strip()
+    return alert.get("secret_type_display_name") or alert.get("secret_type") or "?"
+
+
+def unread_reason(repo: str, kind: str, perm: str, msg: str) -> str:
+    """못 읽은 까닭을 사람이 고칠 수 있는 말로."""
+    if "not accessible by integration" in msg:
+        return f"App 권한 없음(저장소 권한 {perm} 읽기가 필요하다)"
+    if kind == "code-scanning":
+        try:
+            setup = gh("api", f"repos/{repo}/code-scanning/default-setup")
+        except Failed:
+            setup = None
+        if isinstance(setup, dict) and setup.get("state") == "not-configured":
+            return "코드 검사가 켜져 있지 않다"
+    if "disabled" in msg.lower():
+        return "이 저장소에서 꺼져 있다"
+    return msg
+
+
+def read_alerts(repo: str) -> list[Alerts]:
+    """세 종류의 열린 경보. 한 종류를 못 읽어도 나머지는 읽는다."""
+    out = []
+    for kind, label, perm in ALERT_KINDS:
+        path = f"repos/{repo}/{kind}/alerts?state=open&per_page={PAGE}"
+        try:
+            out.append(Alerts(kind, label, gh_list("api", path)))
+        except Failed as e:
+            out.append(
+                Alerts(kind, label, None, unread_reason(repo, kind, perm, str(e)))
+            )
+    return out
+
+
+def urgent_alerts(alerts: list[Alerts]) -> list[str]:
+    """받은 일의 맨 앞에 둘 줄: High 이상과 비밀값 경보, 그리고 못 읽은 종류."""
+    lines = []
+    for a in alerts:
+        if a.items is None:
+            lines.append(f"{a.label} 못 읽음: {a.why}")
+            continue
+        for x in a.items:
+            level = severity(a.kind, x)
+            if level in HIGH or a.kind == "secret-scanning":
+                lines.append(f"{a.label} #{x.get('number')} {level} {where(a.kind, x)}")
+    return lines
+
+
+def alert_summary(alerts: list[Alerts]) -> str:
+    """상태표(just status)의 칸: 종류마다 등급별 수. 모두 0이면 "없음"."""
+    parts = []
+    for a in alerts:
+        if a.items is None:
+            parts.append(f"{a.label} 못 읽음: {a.why}")
+            continue
+        counts: dict[str, int] = {}
+        for x in a.items:
+            level = severity(a.kind, x)
+            counts[level] = counts.get(level, 0) + 1
+        if counts:
+            more = " 이상" if len(a.items) >= PAGE else ""
+            each = ", ".join(f"{k} {v}" for k, v in sorted(counts.items()))
+            parts.append(f"{a.label} {each}{more}")
+    return "; ".join(parts) or "없음"
 
 
 def labels(issue: dict) -> set[str]:
@@ -222,6 +329,10 @@ def inbox(root: Path) -> list[str]:
 
     news = template_news(root)
     out = [f"받은 일: {here} (주인 {owner})", ""]
+    out += section(
+        "보안 경보(High 이상과 키 노출, 맨 먼저 본다):",
+        urgent_alerts(read_alerts(here)),
+    )
     out += section("할 일(급한 것, 오래된 것 순):", [x.line() for x in todo])
     if later:
         out += section("선행이 열려 있어 뒤로:", [x.line() for x in later])

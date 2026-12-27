@@ -2,6 +2,7 @@
 """``just status``: aind와 하위 저장소(repos.txt)의 상태를 표 하나로. 읽기만 한다.
 
 칸: 열린 PR(작성자, 자동 병합, 검사), main의 실패한 검사(워크플로마다 마지막 실행),
+열린 보안 경보(코드 검사, 의존성, 비밀값의 등급별 수, aind#142),
 ``status: proposed`` ADR, 라벨 "사람"이 붙은 열린 이슈, 마지막 릴리스 뒤 병합된 PR의
 「합의에 없던 것」(사용자가 유지나 되돌리기를 고른다, #112).
 GitHub를 못 읽은 칸은 "못 읽음: 이유"를 적고 나머지 칸은 그대로 보여 준다(ADR-0010).
@@ -20,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repos as rp  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "template" / "scripts"))
+import inbox as ib  # noqa: E402
 import pr_evidence as ev  # noqa: E402
 
 HUMAN_LABEL = "사람"
@@ -189,6 +191,11 @@ def unagreed(name: str) -> str:
     return "; ".join(unagreed_items(name, since_release())) or "없음"
 
 
+def alerts(name: str) -> str:
+    """보안 경보 칸. 못 읽은 종류는 "못 읽음: 까닭"."""
+    return ib.alert_summary(ib.read_alerts(name))
+
+
 def cell(fn: Callable[[str], str], name: str) -> str:
     """칸 하나. 못 읽으면 이유를 적는다."""
     try:
@@ -213,12 +220,13 @@ def main() -> int:
     except rp.Failed as e:
         print(f"aind 저장소 이름을 못 읽음: {e}")
     names += [r.name for r in rp.load() if r.name not in names]
-    cols = (open_prs, failed_runs, proposed_adrs, human_issues, unagreed)
+    cols = (open_prs, failed_runs, alerts, proposed_adrs, human_issues, unagreed)
     rows = [[n, *(cell(fn, n) for fn in cols)] for n in names]
     header = [
         "저장소",
         "열린 PR",
         "실패한 검사(main)",
+        "보안 경보",
         "proposed ADR",
         "사람 이슈",
         "합의에 없던 것",
