@@ -287,6 +287,36 @@ def test_agents_asks_for_box_states_and_report(repo: tuple[Path, dict]) -> None:
         assert done["attributes"]["value"].startswith("- [ ]"), name
 
 
+def test_adrs_link_vault_notes_or_say_none() -> None:
+    """ADR마다 근거 노트 줄: vault 노트 링크, "외부 근거 없음", 노트 이슈 중 하나."""
+    vault = "https://github.com/CleverAIFox/vault/blob/main/60-sources/"
+    adrs = sorted((ROOT / "docs/adr").glob("[0-9][0-9][0-9][0-9]-*.md"))
+    assert len(adrs) >= 16
+    for adr in adrs:
+        if adr.name.startswith("0000-"):
+            continue
+        lines = [
+            x
+            for x in adr.read_text("utf-8").splitlines()
+            if x.startswith("- 근거 노트")
+        ]
+        assert len(lines) == 1, adr.name
+        # 노트를 아직 못 쓴 근거는 vault 자료 노트 이슈 번호를 적는다(#117).
+        pending = "노트 없음" in lines[0] and "CleverAIFox/vault#" in lines[0]
+        assert vault in lines[0] or "외부 근거 없음" in lines[0] or pending, adr.name
+
+
+def test_adr_template_asks_for_note_link(repo: tuple[Path, dict]) -> None:
+    """ADR 양식의 추가 정보 칸이 vault 노트 링크나 "외부 근거 없음"을 적으라고 한다."""
+    path, answers = repo
+    if answers["kind"] != "code":
+        return
+    text = (path / "docs/adr/0000-template.md").read_text("utf-8")
+    assert "- 근거 노트: 기대는 vault 자료 노트의 링크" in text
+    assert '"외부 근거 없음"' in text
+    assert text == (ROOT / "docs/adr/0000-template.md").read_text("utf-8")
+
+
 def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
     """폴더는 git 추적과 .tmp/ 두 종류다. private/는 무시하지 않는다(ADR-0002)."""
     path, _ = repo

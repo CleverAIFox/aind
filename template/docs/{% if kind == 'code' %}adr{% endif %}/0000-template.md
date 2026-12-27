@@ -43,9 +43,11 @@ decision-makers:
 - 좋은 점: ...
 - 나쁜 점: ...
 
-## 추가 정보(선택)
+## 추가 정보
 
 관련 이슈, 근거 링크(확인한 날짜 포함).
+
+- 근거 노트: 기대는 vault 자료 노트의 링크(`https://github.com/CleverAIFox/vault/blob/main/60-sources/<노트>.md`). 이슈 번호만 적지 않는다. `just sync`(`scripts/upstream.py`)가 이 링크로 노트가 바뀌거나 사라진 것을 알린다. 외부 근거가 없으면 "외부 근거 없음". 외부 근거를 쓰는데 노트가 없으면 vault에 자료 노트 이슈를 만들고 그 번호를 적는다.
 
 ## 면접 한 문장
 

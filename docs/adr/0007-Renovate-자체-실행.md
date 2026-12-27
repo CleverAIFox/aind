@@ -47,6 +47,7 @@ aind를 릴리스하면 Renovate가 하위 저장소(vault, maat, dotfiles)에 �
 
 - 이슈: CleverAIFox/aind#30, CleverAIFox/aind#36, CleverAIFox/aind#62
 - 근거: CleverAIFox/vault#27 (Renovate 자체 실행·GitHub App 설치 토큰 문서)
+- 근거 노트(#117): [Renovate GitHub App 실행](https://github.com/CleverAIFox/vault/blob/main/60-sources/Renovate%20GitHub%20App%20%EC%8B%A4%ED%96%89.md)
 
 ## 면접 한 문장
 

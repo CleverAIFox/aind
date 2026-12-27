@@ -56,6 +56,7 @@ decision-makers: CleverAIFox
 - 자료 노트 이슈: CleverAIFox/vault#152(여러 세션 협업 자료 노트)
 - 급함 기준: CleverAIFox/aind#113
 - 사용자 승인: 2026-12-27(#113)
+- 근거 노트(#117): [MetaGPT 다중 에이전트 협업(Hong)](https://github.com/CleverAIFox/vault/blob/main/60-sources/MetaGPT%20%EB%8B%A4%EC%A4%91%20%EC%97%90%EC%9D%B4%EC%A0%84%ED%8A%B8%20%ED%98%91%EC%97%85%28Hong%29.md), [다중 에이전트 상태 관리(STORM)](https://github.com/CleverAIFox/vault/blob/main/60-sources/%EB%8B%A4%EC%A4%91%20%EC%97%90%EC%9D%B4%EC%A0%84%ED%8A%B8%20%EC%83%81%ED%83%9C%20%EA%B4%80%EB%A6%AC%28STORM%29.md), [비동기 소프트웨어 공학 에이전트 전략(Geng·Neubig)](https://github.com/CleverAIFox/vault/blob/main/60-sources/%EB%B9%84%EB%8F%99%EA%B8%B0%20%EC%86%8C%ED%94%84%ED%8A%B8%EC%9B%A8%EC%96%B4%20%EA%B3%B5%ED%95%99%20%EC%97%90%EC%9D%B4%EC%A0%84%ED%8A%B8%20%EC%A0%84%EB%9E%B5%28Geng%C2%B7Neubig%29.md), [InnerSource 기여자 학습 과정(InnerSource Commons)](https://github.com/CleverAIFox/vault/blob/main/60-sources/InnerSource%20%EA%B8%B0%EC%97%AC%EC%9E%90%20%ED%95%99%EC%8A%B5%20%EA%B3%BC%EC%A0%95%28InnerSource%20Commons%29.md). 급함 기준의 자료(Google Issue Tracker, Kubernetes, Herraiz 2008)는 노트 작성 전(CleverAIFox/vault#164)
 
 ## 면접 한 문장
 
