@@ -1,0 +1,24 @@
+name: issue-checklist
+# 이슈가 닫히면 할 일 칸마다 상태(했다, 안 한다, 나중에)가 있는지 보고, 하나라도 비었으면 다시 연다.
+on:
+  issues:
+    types: [closed]
+permissions:
+  contents: read
+jobs:
+  checklist:
+    # 봇이 만든 이슈(Dependency Dashboard 등)는 건드리지 않는다. 스크립트도 한 번 더 거른다.
+    if: github.event.issue.user.type != 'Bot'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: python3 template/scripts/issue_checklist.py
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REPO_OWNER: ${{ github.repository_owner }}

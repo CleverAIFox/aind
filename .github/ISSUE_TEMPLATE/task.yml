@@ -31,7 +31,9 @@ body:
     id: done
     attributes:
       label: 완료 조건
-      description: 끝났다고 판단하는 기준
+      description: '할 일 하나에 칸 하나(`- [ ] ...`). 닫을 때 칸마다 `했다 #PR`, `안 한다: 까닭(사용자 결정)`, `나중에 #이슈` 가운데 하나를 적는다. 비면 워크플로가 다시 연다'
+      value: |
+        - [ ]
     validations:
       required: true
   - type: input

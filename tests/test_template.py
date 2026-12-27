@@ -50,6 +50,7 @@ COMMON_FILES = {
     "scripts/prune_branches.py",
     "scripts/inbox.py",
     "scripts/upstream.py",
+    "scripts/issue_checklist.py",
     "scripts/skills.py",
     "scripts/pr_evidence.py",
     "scripts/keychain.py",
@@ -62,6 +63,7 @@ COMMON_FILES = {
     ".github/ISSUE_TEMPLATE/config.yml",
     ".github/ISSUE_TEMPLATE/task.yml",
     ".github/workflows/ci.yml",
+    ".github/workflows/issue-checklist.yml",
     ".claude/settings.json",
     ".claude/hooks/guard.py",
 }
@@ -264,6 +266,25 @@ def test_urgent_label_has_three_reasons(repo: tuple[Path, dict]) -> None:
         assert own.read_text("utf-8") == (
             path / ".github/ISSUE_TEMPLATE" / name
         ).read_text("utf-8")
+
+
+def test_agents_asks_for_box_states_and_report(repo: tuple[Path, dict]) -> None:
+    """AGENTS.md가 할 일 칸의 세 상태와 보고 형식을 적고, 양식이 칸으로 시작한다."""
+    path, answers = repo
+    agents = (path / "AGENTS.md").read_text("utf-8")
+    assert '"요구 N개 중 N개 했다, 안 한 것: ..."으로 시작한다' in agents
+    assert "항목을 지우거나 합치지 않는다" in agents
+    for state in (
+        "`했다 #PR번호`",
+        "`안 한다: 까닭(사용자 결정)`",
+        "`나중에 #이슈번호`",
+    ):
+        assert state in agents
+    forms = ["task.yml"] + (["feature.yml"] if answers["kind"] == "code" else [])
+    for name in forms:
+        doc = yaml.safe_load((path / ".github/ISSUE_TEMPLATE" / name).read_text())
+        done = next(f for f in doc["body"] if f.get("id") == "done")
+        assert done["attributes"]["value"].startswith("- [ ]"), name
 
 
 def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
