@@ -47,6 +47,11 @@ ship msg evidence="":
         read -r -p "계기가 된 실패(vault 노트 링크, vault 이슈 번호. 아니면 '없음: 까닭'): " cause
         printf '\n## 계기가 된 실패\n\n%s\n' "$cause" >> "$body"
     fi
+    # 합의에 없던 것 칸(aind#112)이 본문 파일에 없으면 묻는다.
+    if ! grep -q '^## 합의에 없던 것' "$body"; then
+        read -r -p "합의에 없던 것(스스로 정한 것. 없으면 '없음'): " unagreed
+        printf '\n## 합의에 없던 것\n\n%s\n' "$unagreed" >> "$body"
+    fi
     python3 template/scripts/pr_evidence.py < "$body"
     branch="work/$(date +%Y%m%d-%H%M%S)"
     git switch -c "$branch"
@@ -91,9 +96,15 @@ renovate repo="":
     gh workflow run renovate.yml -f repo="$1"
     @echo "진행: gh run list --workflow renovate.yml --limit 1"
 
-# aind와 하위 저장소(repos.txt)의 열린 PR, main의 실패한 검사, proposed ADR, 라벨 "사람" 이슈를 표 하나로. 읽기만 한다.
+# aind와 하위 저장소(repos.txt)의 열린 PR, main의 실패한 검사, proposed ADR, 라벨 "사람" 이슈,
+# 마지막 릴리스 뒤 PR의 「합의에 없던 것」을 표 하나로. 읽기만 한다.
 status:
     python3 scripts/status.py
+
+# 릴리스 전 점검: 합의에 없던 것, 안 쓰는 스크립트, 크기 변화를 한 번에 보여 준다. 막지 않는다.
+# 고칠 것이 있을 때만 고치고 다시 돌린다. just release가 먼저 부른다.
+release-check:
+    python3 scripts/release_check.py
 
 # aind가 받은 일(template/scripts/inbox.py). 하위 저장소의 just inbox와 같다. 읽기만 한다.
 inbox:
@@ -205,6 +216,8 @@ release version:
         echo "버전은 주.부.수 형식으로 적습니다. 예: 0.2.0"
         exit 1
     fi
+    # 릴리스 전 점검(보여 주기만 한다). 고칠 것이 있으면 Ctrl-C로 멈추고 고친 뒤 다시 실행한다.
+    python3 scripts/release_check.py || true
     pending=$(gh pr list --state open --json number,headRefName --jq '.[] | select(.headRefName | startswith("work/")) | .number')
     for n in $pending; do
         echo "PR #$n: 필수 검사와 병합을 기다립니다."

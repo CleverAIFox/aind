@@ -2,7 +2,8 @@
 """``just status``: aind와 하위 저장소(repos.txt)의 상태를 표 하나로. 읽기만 한다.
 
 칸: 열린 PR(작성자, 자동 병합, 검사), main의 실패한 검사(워크플로마다 마지막 실행),
-``status: proposed`` ADR, 라벨 "사람"이 붙은 열린 이슈.
+``status: proposed`` ADR, 라벨 "사람"이 붙은 열린 이슈, 마지막 릴리스 뒤 병합된 PR의
+「합의에 없던 것」(사용자가 유지나 되돌리기를 고른다, #112).
 GitHub를 못 읽은 칸은 "못 읽음: 이유"를 적고 나머지 칸은 그대로 보여 준다(ADR-0010).
 """
 
@@ -12,10 +13,14 @@ import json
 import re
 import sys
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import repos as rp  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "template" / "scripts"))
+import pr_evidence as ev  # noqa: E402
 
 HUMAN_LABEL = "사람"
 ADR_QUERY = """query($owner: String!, $name: String!) {
@@ -25,6 +30,8 @@ ADR_QUERY = """query($owner: String!, $name: String!) {
     }
   }
 }"""
+# 칸이 본문 끝에 있으면 따라붙는 이슈 연결 줄과 서명 줄
+TRAILER = re.compile(r"^(Closes|Fixes|Resolves|Refs)\b|^🤖|^Co-Authored-By:", re.I)
 STATUS = re.compile(r"\A---\s*\n(?:.*\n)*?status:\s*(\S+)", re.M)
 
 
@@ -145,6 +152,43 @@ def human_issues(name: str) -> str:
     return "; ".join(f"#{i['number']} {i['title']}" for i in issues) or "없음"
 
 
+@cache
+def since_release() -> str | None:
+    """aind의 마지막 버전 태그 날짜(YYYY-MM-DD). 태그가 없으면 None."""
+    try:
+        tag = rp.run(["git", "describe", "--tags", "--abbrev=0"], cwd=rp.ROOT).strip()
+        return rp.run(["git", "log", "-1", "--format=%cs", tag], cwd=rp.ROOT).strip()
+    except rp.Failed:
+        return None
+
+
+def unagreed_items(name: str, since: str | None) -> list[str]:
+    """마지막 릴리스 뒤 병합된 PR의 「합의에 없던 것」. "없음"이면 건너뛴다."""
+    args = ["pr", "list", "-R", name, "--state", "merged", "--limit", "200"]
+    if since:
+        args += ["--search", f"merged:>={since}"]
+    prs = gh_list(*args, "--json", "number,title,body")
+    items = []
+    for p in sorted(prs, key=lambda p: p["number"]):
+        text = ev.section(p.get("body") or "", ev.UNAGREED)
+        if not text or text.startswith("없음"):
+            continue
+        lines = [
+            ln.strip(" -*\t")
+            for ln in text.splitlines()
+            if ln.strip() and not TRAILER.match(ln.strip())
+        ]
+        if not lines:
+            continue
+        items.append(f"#{p['number']} " + " / ".join(lines))
+    return items
+
+
+def unagreed(name: str) -> str:
+    """「합의에 없던 것」 칸. 사용자가 유지나 되돌리기를 고른다."""
+    return "; ".join(unagreed_items(name, since_release())) or "없음"
+
+
 def cell(fn: Callable[[str], str], name: str) -> str:
     """칸 하나. 못 읽으면 이유를 적는다."""
     try:
@@ -169,9 +213,16 @@ def main() -> int:
     except rp.Failed as e:
         print(f"aind 저장소 이름을 못 읽음: {e}")
     names += [r.name for r in rp.load() if r.name not in names]
-    cols = (open_prs, failed_runs, proposed_adrs, human_issues)
+    cols = (open_prs, failed_runs, proposed_adrs, human_issues, unagreed)
     rows = [[n, *(cell(fn, n) for fn in cols)] for n in names]
-    header = ["저장소", "열린 PR", "실패한 검사(main)", "proposed ADR", "사람 이슈"]
+    header = [
+        "저장소",
+        "열린 PR",
+        "실패한 검사(main)",
+        "proposed ADR",
+        "사람 이슈",
+        "합의에 없던 것",
+    ]
     print(rp.table(header, rows))
     return 0
 

@@ -66,6 +66,7 @@ COMMON_FILES = {
     ".github/workflows/issue-checklist.yml",
     ".claude/settings.json",
     ".claude/hooks/guard.py",
+    ".claude/human-only.txt",
 }
 
 CODE_FILES = {
@@ -749,7 +750,7 @@ def run_ship(
         ["just", "ship", "docs: 메모 추가", evidence],
         cwd=path,
         env=env,
-        input="y\n없음: 시험\n",
+        input="y\n없음: 시험\n없음\n",
         capture_output=True,
         text=True,
     )
@@ -804,6 +805,7 @@ def test_ship_puts_evidence_in_pr_body(tmp_path: Path) -> None:
     assert "--fill" not in calls
     assert "## 근거\n\nCleverAIFox/vault#38" in calls
     assert "## 계기가 된 실패\n\n없음: 시험" in calls
+    assert "## 합의에 없던 것\n\n없음" in calls
 
 
 @pytest.mark.parametrize("evidence", ["없음", "없음:", "  "])
@@ -836,7 +838,7 @@ def run_pr_evidence(repo: Path, body: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-VALID_CAUSE = "\n## 계기가 된 실패\n\n없음: 새 기능\n"
+VALID_CAUSE = "\n## 계기가 된 실패\n\n없음: 새 기능\n\n## 합의에 없던 것\n\n없음\n"
 
 
 @pytest.mark.parametrize(("body", "ok"), EVIDENCE_CASES)
@@ -862,9 +864,50 @@ CAUSE_CASES = [
 @pytest.mark.parametrize(("text", "ok"), CAUSE_CASES)
 def test_pr_cause_rule(guarded: Path, text: str, ok: bool) -> None:
     """계기가 된 실패 칸은 vault 노트·이슈를 가리키거나 "없음: 까닭"이다(#120)."""
-    body = f"## 근거\n\n없음: 시험\n\n## 계기가 된 실패\n\n{text}\n\n## 시험\n\nok\n"
+    body = (
+        f"## 근거\n\n없음: 시험\n\n## 계기가 된 실패\n\n{text}\n\n"
+        "## 합의에 없던 것\n\n없음\n\n## 시험\n\nok\n"
+    )
     result = run_pr_evidence(guarded, body)
     assert (result.returncode == 0) == ok, result.stderr
+
+
+UNAGREED_CASES = [
+    ("없음", True),
+    ("- 기본값을 30분으로 정했다", True),
+    ("", False),
+    ("<!-- 설명 -->", False),
+]
+
+
+@pytest.mark.parametrize(("text", "ok"), UNAGREED_CASES)
+def test_pr_unagreed_rule(guarded: Path, text: str, ok: bool) -> None:
+    """합의에 없던 것 칸은 비면 안 되고, "없음"만 적어도 된다(#112)."""
+    body = (
+        "## 근거\n\n없음: 시험\n\n## 계기가 된 실패\n\n없음: 새 기능\n\n"
+        f"## 합의에 없던 것\n\n{text}\n\n## 시험\n\nok\n"
+    )
+    result = run_pr_evidence(guarded, body)
+    assert (result.returncode == 0) == ok, result.stderr
+
+
+def test_pr_unagreed_section_required(guarded: Path) -> None:
+    """칸이 아예 없으면 실패한다."""
+    body = "## 근거\n\n없음: 시험\n\n## 계기가 된 실패\n\n없음: 새 기능\n"
+    result = run_pr_evidence(guarded, body)
+    assert result.returncode == 1
+    assert "합의에 없던 것" in result.stderr
+
+
+def test_pr_templates_and_agents_ask_for_unagreed() -> None:
+    """PR 양식(aind, 템플릿)과 AGENTS.md에 「합의에 없던 것」이 있다(#112)."""
+    for rel in (".github", "template/.github"):
+        text = (ROOT / rel / "PULL_REQUEST_TEMPLATE.md").read_text("utf-8")
+        assert "## 합의에 없던 것" in text, rel
+    for rel in ("AGENTS.md", "template/AGENTS.md.jinja"):
+        text = (ROOT / rel).read_text("utf-8")
+        line = next(ln for ln in text.splitlines() if "「합의에 없던 것」" in ln)
+        assert "just status" in line and '"없음"' in line, rel
 
 
 def test_pr_cause_section_required(guarded: Path) -> None:
@@ -1315,14 +1358,94 @@ ALLOWED_BASH = [
 ]
 
 
-def run_claude_guard(path: Path, event: dict) -> subprocess.CompletedProcess[str]:
-    """생성된 저장소의 PreToolUse 훅에 입력 하나를 넣는다."""
+def run_claude_guard(
+    path: Path, event: dict, project: Path | None = None
+) -> subprocess.CompletedProcess[str]:
+    """생성된 저장소의 PreToolUse 훅에 입력 하나를 넣는다.
+
+    project를 주면 Claude Code처럼 CLAUDE_PROJECT_DIR로 넘긴다. 주지 않으면 지운다.
+    """
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"}
+    if project is not None:
+        env["CLAUDE_PROJECT_DIR"] = str(project)
     return subprocess.run(
         ["python3", str(path / ".claude/hooks/guard.py")],
         input=json.dumps(event),
         capture_output=True,
         text=True,
+        env=env,
     )
+
+
+FIRE_LANE_HUMAN_ONLY = (
+    "golden.py lock\nbaseline.py freeze\ndocseal stamp\nmutate.py --write --stale\n"
+)
+
+
+@pytest.mark.parametrize(
+    ("command", "blocked"),
+    [
+        ("uv run python tools/golden.py lock", True),
+        ("python tools/baseline.py freeze v1 --note x", True),
+        ("uv run tools/docseal.py stamp", True),
+        ("docseal stamp", True),
+        ("python tools/mutate.py --stale --write", True),
+        ("cd tools && python golden.py lock", True),
+        ("uv run python tools/golden.py check", False),
+        ("python tools/docseal.py check", False),
+        ("python tools/mutate.py --write", False),
+        ('git commit -m "golden.py lock 은 사람만"', False),
+    ],
+)
+def test_claude_guard_blocks_project_human_only_commands(
+    tmp_path: Path, command: str, blocked: bool
+) -> None:
+    """프로젝트가 .claude/human-only.txt에 적은 명령은 막는다(#51, #112)."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    (path / ".claude/human-only.txt").write_text(FIRE_LANE_HUMAN_ONLY, "utf-8")
+    result = run_claude_guard(
+        path, {"tool_name": "Bash", "tool_input": {"command": command}}
+    )
+    assert result.returncode == (2 if blocked else 0), result.stderr
+    if blocked:
+        assert "사람만 칩니다" in result.stderr
+
+
+def test_claude_guard_reads_list_from_project_dir(tmp_path: Path) -> None:
+    """aind처럼 다른 곳의 가드를 걸어도 CLAUDE_PROJECT_DIR의 목록을 읽는다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    project = tmp_path / "project"
+    (project / ".claude").mkdir(parents=True)
+    (project / ".claude/human-only.txt").write_text("just release\n", "utf-8")
+    event = {"tool_name": "Bash", "tool_input": {"command": "just release 0.9.1"}}
+    assert run_claude_guard(path, event, project).returncode == 2
+    assert run_claude_guard(path, event).returncode == 0
+
+
+def test_human_only_default_has_no_rules_and_survives_update(tmp_path: Path) -> None:
+    """기본 목록은 주석뿐이고, 템플릿 갱신은 프로젝트가 적은 목록을 덮지 않는다."""
+    data = {"project_name": "sample", "description": "시험용 저장소", "kind": "code"}
+    path = render(tmp_path / "repo", {"kind": "code"})
+    listing = path / ".claude/human-only.txt"
+    lines = listing.read_text("utf-8").splitlines()
+    assert all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines)
+    listing.write_text(FIRE_LANE_HUMAN_ONLY, "utf-8")
+    run_copy(
+        str(ROOT),
+        path,
+        data=data,
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+        overwrite=True,
+    )
+    assert listing.read_text("utf-8") == FIRE_LANE_HUMAN_ONLY
+
+
+def test_aind_has_own_human_only_list() -> None:
+    """aind 자신의 목록이 있고 템플릿 기본 목록과 같은 형식이다."""
+    own = (ROOT / ".claude/human-only.txt").read_text("utf-8")
+    assert own.startswith("# 사람만 치는 명령")
 
 
 @pytest.fixture(scope="module")
