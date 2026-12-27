@@ -315,6 +315,8 @@ def test_adr_template_asks_for_note_link(repo: tuple[Path, dict]) -> None:
     assert "- 근거 노트: 기대는 vault 자료 노트의 링크" in text
     assert '"외부 근거 없음"' in text
     assert text == (ROOT / "docs/adr/0000-template.md").read_text("utf-8")
+    # 양식의 예시가 upstream.py에 깨진 vault 링크로 읽히면 모든 저장소에 이슈가 생긴다.
+    assert "github.com/CleverAIFox/vault/blob/main/" not in text
 
 
 def test_gitignore_has_tmp_not_private(repo: tuple[Path, dict]) -> None:
