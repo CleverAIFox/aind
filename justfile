@@ -212,11 +212,11 @@ agent-check:
 agent *cmd:
     python3 scripts/agent_token.py run "$@"
 
-# AIND-Bot 비공개 키를 aind 비밀 AIND_BOT_PRIVATE_KEY에 넣고 키 파일을 지운다
+# AIND-Bot 비공개 키를 aind의 main 전용 environment(aind-bot) 비밀 AIND_BOT_PRIVATE_KEY에 넣고 키 파일을 지운다(ADR-0017)
 # 키 파일 확인 → 비밀 넣기 성공 → 그다음에만 삭제. 경로가 틀리면 지우기 전에 멈춘다.
 # 예: just bot-key ~/Downloads/aind-bot.2026-12-23.private-key.pem
 bot-key path:
-    test -f "$1" && grep -q 'BEGIN .*PRIVATE KEY' "$1" && gh secret set AIND_BOT_PRIVATE_KEY < "$1" && rm "$1" && echo "비밀을 넣고 키 파일을 지웠습니다: $1"
+    test -f "$1" && grep -q 'BEGIN .*PRIVATE KEY' "$1" && gh secret set AIND_BOT_PRIVATE_KEY --env aind-bot < "$1" && rm "$1" && echo "비밀을 넣고 키 파일을 지웠습니다: $1"
 
 # 템플릿 새 버전 공개: 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 하위 저장소 갱신 예행연습 → 태그 + GitHub Release
 # → Renovate 실행 지켜보기 → 하위 저장소 갱신 PR 병합 대기 → 로컬 just sync → 결과표 하나(ADR-0010).
@@ -274,15 +274,18 @@ release version:
     sha=$(git rev-parse HEAD)
     gh release create "v$1" --target "$sha" --title "v$1" --generate-notes
     git fetch --tags
-    # 같은 커밋에는 태그가 하나뿐이라(위 검사) 릴리스 이벤트와 커밋으로 이번 실행을 가린다.
+    # Renovate는 main에서 수동 실행으로 부른다(AIND-Bot 키가 main 전용 environment에 있다, ADR-0017).
+    # 부른 뒤의 수동 실행 가운데 main 커밋이 태그와 같은 것을 이번 실행으로 본다.
+    since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
+    gh workflow run renovate.yml --ref main
     run=""
     for _ in $(seq 1 40); do
-        run=$(gh run list --workflow renovate.yml --event release --limit 10 --json databaseId,headSha --jq "[.[] | select(.headSha == \"$sha\")][0].databaseId // empty")
+        run=$(gh run list --workflow renovate.yml --event workflow_dispatch --limit 10 --json databaseId,headSha,createdAt --jq "[.[] | select(.headSha == \"$sha\" and .createdAt >= \"$since\")][0].databaseId // empty")
         [[ -n "$run" ]] && break
         sleep 3
     done
     if [[ -z "$run" ]]; then
-        echo "v$1 릴리스로 시작된 Renovate 실행을 2분 안에 찾지 못했습니다. gh run list --workflow renovate.yml 로 확인하세요."
+        echo "v$1 릴리스 뒤 부른 Renovate 실행을 2분 안에 찾지 못했습니다. gh run list --workflow renovate.yml 로 확인하세요."
         exit 1
     fi
     echo "Renovate 실행 $run 을 지켜봅니다."
