@@ -26,6 +26,8 @@ if args[:2] == ["api", "graphql"]:
 else:
     repo = args[args.index("-R") + 1]
     kind = {"pr": "prs", "run": "runs", "issue": "issues"}[args[0]]
+    if kind == "prs" and "merged" in args:
+        kind = "merged"
 answer = state.get(repo, {}).get(kind)
 if answer == "FAIL":
     print("HTTP 503: Service Unavailable", file=sys.stderr)
@@ -125,7 +127,7 @@ def test_status_fills_every_column(tmp_path: Path) -> None:
         }
     }
     out, _ = run_status(tmp_path, state, ["o/a"])
-    _, prs, runs, adrs, issues = row(out, "o/a")
+    _, prs, runs, adrs, issues, _ = row(out, "o/a")
     assert prs == (
         "#3 feat: x (fox, 자동 병합, 검사 실패); "
         "#4 docs: y (bot, 자동 병합 꺼짐, 검사 중)"
@@ -182,3 +184,27 @@ def test_status_recipe_and_human_label() -> None:
         ROOT / "template/scripts/github-settings.sh.jinja",
     ):
         assert "gh label create 사람 " in script.read_text("utf-8"), script
+
+
+def test_status_collects_unagreed(tmp_path: Path) -> None:
+    """병합된 PR의 「합의에 없던 것」을 모은다. "없음", 칸 없음, 끝의 연결 줄은 뺀다."""
+    body = "## 합의에 없던 것\n\n- 기본값을 30분으로 정했다\n- 이름은 x\n\nCloses #3\n"
+    state = {
+        "o/a": {
+            "merged": [
+                {"number": 9, "title": "b", "body": body},
+                {"number": 7, "title": "a", "body": "## 합의에 없던 것\n\n없음\n"},
+                {"number": 8, "title": "c", "body": "## 무엇\n\nx\n"},
+            ]
+        }
+    }
+    out, calls = run_status(tmp_path, state, ["o/a"])
+    assert row(out, "o/a")[5] == "#9 기본값을 30분으로 정했다 / 이름은 x"
+    assert row(out, "o/aind")[5] == "없음"
+    merged = [json.loads(c) for c in calls.splitlines() if '"merged"' in c]
+    # 버전 태그가 있으면 마지막 릴리스 뒤만 본다. 태그가 없는 얕은 클론(CI)은 전부 본다.
+    tagged = subprocess.run(
+        ["git", "describe", "--tags", "--abbrev=0"], cwd=ROOT, capture_output=True
+    )
+    assert merged
+    assert all(("--search" in c) == (tagged.returncode == 0) for c in merged)

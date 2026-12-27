@@ -75,6 +75,11 @@ ship msg evidence="":
         read -r -p "계기가 된 실패(vault 노트 링크, vault 이슈 번호. 아니면 '없음: 까닭'): " cause
         printf '\n## 계기가 된 실패\n\n%s\n' "$cause" >> "$body"
     fi
+    # 합의에 없던 것 칸(aind#112)이 본문 파일에 없으면 묻는다.
+    if ! grep -q '^## 합의에 없던 것' "$body"; then
+        read -r -p "합의에 없던 것(스스로 정한 것. 없으면 '없음'): " unagreed
+        printf '\n## 합의에 없던 것\n\n%s\n' "$unagreed" >> "$body"
+    fi
     python3 scripts/pr_evidence.py < "$body"
     branch="work/$(date +%Y%m%d-%H%M%S)"
     git switch -c "$branch"

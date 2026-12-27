@@ -8,6 +8,8 @@
     - 강제 푸시(``--force``, ``-f``, ``--force-with-lease``, ``+`` refspec)
     - 훅 건너뛰기(``--no-verify``, ``git commit -n``, ``SKIP=``,
       ``core.hooksPath`` 바꾸기)
+    - 프로젝트가 ``.claude/human-only.txt``에 적은 "사람만 치는 명령"
+      (릴리스, 골든 재잠금, 기준선 봉인, 문서 도장 같은 그 저장소 고유 명령. #51, #112)
     - 흔한 골든·스냅숏 갱신 플래그(``--update-golden``, ``--snapshot-update`` 등)
     - 사람의 확인을 대신하는 것(``--signoff``, ``git commit -s``, PR 승인)
     - 도구별 지침 파일 만들기(CLAUDE.md 등. 금지 지침 파일 훅과 같은 목록)
@@ -26,6 +28,15 @@ import re
 import shlex
 import sys
 from pathlib import Path, PurePosixPath
+
+
+def human_only_file() -> Path:
+    """사람만 치는 명령 목록. 프로젝트 폴더(CLAUDE_PROJECT_DIR)의 것을 먼저 본다."""
+    project = os.environ.get("CLAUDE_PROJECT_DIR")
+    if project:
+        return Path(project) / ".claude" / "human-only.txt"
+    return Path(__file__).resolve().parents[1] / "human-only.txt"
+
 
 FORBIDDEN_NAMES = {
     "CLAUDE.md",
@@ -164,9 +175,44 @@ def check_segment(tokens: list[str]) -> str | None:
     return None
 
 
-def check_bash(command: str) -> str | None:
+def human_only_rules(path: Path | None = None) -> list[list[str]]:
+    """사람만 치는 명령 목록. 한 줄에 하나, #로 시작하는 줄과 빈 줄은 건너뛴다."""
+    try:
+        lines = (path or human_only_file()).read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return []
+    return [
+        line.split()
+        for line in lines
+        if line.strip() and not line.lstrip().startswith("#")
+    ]
+
+
+def matches_rule(tokens: list[str], rule: list[str]) -> bool:
+    """첫 낱말이 명령 이름으로 나오고 나머지 낱말이 그 뒤에 모두 있으면 참.
+
+    명령 이름은 경로를 보지 않고, 확장자 없이 적으면 확장자도 보지 않는다.
+
+    예: ``golden.py lock``은 ``uv run python tools/golden.py lock``에 맞는다.
+    나머지 낱말은 순서를 보지 않는다(``mutate.py --write --stale``).
+    """
+    head, rest = PurePosixPath(rule[0]).name, rule[1:]
+    for i, t in enumerate(tokens):
+        name = PurePosixPath(t)
+        # 확장자 없이 적은 규칙(docseal)은 스크립트(docseal.py)에도 맞는다.
+        same = head in {name.name, name.stem}
+        if same and set(rest) <= set(tokens[i + 1 :]):
+            return True
+    return False
+
+
+def check_bash(command: str, rules: list[list[str]] | None = None) -> str | None:
     """명령 전체를 토막마다 본다."""
+    rules = human_only_rules() if rules is None else rules
     for seg in segments(tokenize(command)):
+        for rule in rules:
+            if matches_rule(seg, rule):
+                return f"`{' '.join(rule)}`는 사람만 칩니다(.claude/human-only.txt)."
         if reason := check_segment(seg):
             return reason
     return None
