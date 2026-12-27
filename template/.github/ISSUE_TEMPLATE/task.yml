@@ -9,6 +9,18 @@ body:
       description: '이 일을 보낸 저장소의 이슈·PR(예: CleverAIFox/maat#12)이나 대화(예: 설계 대화, 사용자 승인). 이 저장소에서 생긴 일이면 "이 저장소"'
     validations:
       required: true
+  - type: dropdown
+    id: urgent
+    attributes:
+      label: 급함 기준
+      description: '셋 가운데 하나에 해당할 때만 라벨 "급함"을 붙인다. 등급은 늘리지 않는다. 기준에 맞지 않으면 받는 쪽이 까닭을 적고 뗄 수 있다'
+      options:
+        - 해당 없음
+        - 1. main이나 자동 검사가 깨졌다
+        - 2. 비밀값이 샜거나 데이터를 잃을 수 있다
+        - 3. 다른 저장소가 이것 때문에 멈췄고, 돌아갈 방법이 없다
+    validations:
+      required: true
   - type: textarea
     id: what
     attributes:
