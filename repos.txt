@@ -4,3 +4,4 @@
 CleverAIFox/vault ~/dev/vault
 CleverAIFox/maat ~/dev/maat
 CleverAIFox/dotfiles ~/dev/dotfiles
+CleverAIFox/ptah ~/dev/ptah
