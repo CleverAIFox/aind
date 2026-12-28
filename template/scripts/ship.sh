@@ -35,6 +35,8 @@ if ! grep -q '^## 합의에 없던 것' "$body"; then
     printf '\n## 합의에 없던 것\n\n%s\n' "$unagreed" >> "$body"
 fi
 python3 "$here/pr_evidence.py" < "$body"
+# 본문이 닫을 이슈의 할 일 칸이 비었으면 올리지 않는다. 병합되면 issue-checklist가 다시 연다.
+python3 "$here/closes.py" before "$body"
 branch="work/$(date +%Y%m%d-%H%M%S)"
 git switch -c "$branch"
 git add -A
@@ -48,4 +50,8 @@ gh pr create --title "$1" --body-file "$body"
 gh pr merge --auto --squash --delete-branch
 echo "필수 검사와 병합을 기다립니다(최대 30분). 기다리지 않으려면 Ctrl-C, 나중에 just sync."
 python3 "$here/wait_pr.py" "$branch"
+# 닫았다고 보고하기 전에 이슈의 실제 상태를 읽는다(issue-checklist가 다시 열 수 있다).
+closed=0
+python3 "$here/closes.py" after "$branch" || closed=1
 just sync
+exit "$closed"
