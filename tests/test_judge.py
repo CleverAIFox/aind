@@ -147,6 +147,25 @@ def test_run_needs_passed_final_exam(repo: Path) -> None:
     assert by_rule["label"] == "같다"
 
 
+def test_cache_is_ignored_and_records_are_tracked(repo: Path) -> None:
+    """판정 캐시는 git에서 빠지고 기록은 추적된다(사용자 결정 2026-12-28)."""
+    assert judge(repo, "exam", "example", "final").returncode == 0
+    inputs = str(TASK / "exam/practice.jsonl")
+    assert judge(repo, "run", "example", inputs).returncode == 0
+    task = repo / TASK
+    cache = next((task / "cache").iterdir())
+    record = next((task / "records").iterdir())
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    ignored = subprocess.run(
+        ["git", "check-ignore", "-q", str(cache)], cwd=repo, check=False
+    )
+    assert ignored.returncode == 0
+    tracked = subprocess.run(
+        ["git", "check-ignore", "-q", str(record)], cwd=repo, check=False
+    )
+    assert tracked.returncode == 1
+
+
 def test_final_exam_is_locked_and_used_once(repo: Path) -> None:
     """잠근 뒤 바뀐 최종 문제는 쓰지 않고, 최종 문제는 한 번만 쓴다."""
     final = repo / TASK / "exam/final.jsonl"
