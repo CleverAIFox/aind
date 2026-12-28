@@ -5,7 +5,9 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -47,13 +49,16 @@ def repo(rendered: Path, tmp_path: Path) -> Path:
     return dst
 
 
-def judge(repo: Path, *args: str) -> subprocess.CompletedProcess[str]:
+def judge(
+    repo: Path, *args: str, env: dict | None = None
+) -> subprocess.CompletedProcess[str]:
     """``python3 scripts/judge.py``를 저장소 루트에서 돌린다."""
     return subprocess.run(
         [sys.executable, "scripts/judge.py", *args],
         cwd=repo,
         capture_output=True,
         text=True,
+        env={**os.environ, **(env or {})},
     )
 
 
@@ -89,6 +94,7 @@ def test_layer_is_off_by_default(tmp_path: Path) -> None:
     run_copy(str(ROOT), dst, data=data, defaults=True, vcs_ref="HEAD", quiet=True)
     assert not (dst / "judge").exists()
     assert not (dst / "scripts/judge.py").exists()
+    assert not (dst / ".github/workflows/judge-nightly.yml").exists()
     assert "judge *args" not in (dst / "justfile").read_text("utf-8")
 
 
@@ -233,3 +239,230 @@ def test_cache_and_call_cap(repo: Path) -> None:
     assert "판정자 호출 1번" in again.stdout
     hits = [c for r in records(repo) for c in r["cards"] if c.get("how") == "캐시"]
     assert len(hits) == 1
+
+
+# 2026-12-28 #29 칸 채우기: 입력 계약, 출력 스키마, 격리, 집계, 보정, 비용, 야간 실행.
+
+SPY = """import json, os, sys
+q = json.load(sys.stdin)
+with open(os.environ["SPY"], "a", encoding="utf-8") as f:
+    seen = {"cwd": os.getcwd(), "files": os.listdir("."), "query": q}
+    f.write(json.dumps(seen) + "\\n")
+cites = [{"source": e["source"], "quote": e["text"]} for e in q["evidence"][:1]]
+print(json.dumps({"label": "같다", "citations": cites, "confidence": 0.9,
+                  "usage": {"input_tokens": 100, "output_tokens": 10}}))
+"""
+
+# 근거가 둘보다 많을 때(검색을 넓힌 뒤)만 확신한다.
+WIDER = """import json, sys
+q = json.load(sys.stdin)
+cites = [{"source": e["source"], "quote": e["text"]} for e in q["evidence"][:1]]
+sure = len(q["evidence"]) > 2
+print(json.dumps({"label": "같다", "citations": cites,
+                  "confidence": 0.9 if sure else 0.1}))
+"""
+
+# 카드 질문에 따라 다른 답을 낸다(판정 카드끼리 갈림).
+SPLIT = """import json, sys
+q = json.load(sys.stdin)
+cites = [{"source": e["source"], "quote": e["text"]} for e in q["evidence"][:1]]
+label = "같다" if "같은 개념" in q["question"] else "다르다"
+print(json.dumps({"label": label, "citations": cites, "confidence": 0.9}))
+"""
+
+BAD_CONFIDENCE = """import json, sys
+q = json.load(sys.stdin)
+cites = [{"source": e["source"], "quote": e["text"]} for e in q["evidence"][:1]]
+print(json.dumps({"label": "같다", "citations": cites, "confidence": 7}))
+"""
+
+
+def passed(repo: Path) -> None:
+    """예시 판정자로 최종 시험에 통과해 둔다(명령만 바꾸면 판이 같아 문이 열린다)."""
+    assert judge(repo, "exam", "example", "final").returncode == 0
+
+
+def write_items(repo: Path, items: list[dict]) -> str:
+    """입력 파일 하나."""
+    path = repo / "in.jsonl"
+    path.write_text("".join(json.dumps(i, ensure_ascii=False) + "\n" for i in items))
+    return str(path)
+
+
+def item(n: str, **more: object) -> dict:
+    """판정 카드만 발동하는 사례. 번호마다 글이 달라 캐시가 섞이지 않는다."""
+    a, b = f"가 나 다 {n}", f"가 나 라 {n}"
+    ev = [{"source": "a", "text": a}, {"source": "b", "text": b}]
+    return {
+        "id": n,
+        "fields": {"def_a": a, "def_b": b},
+        "evidence": ev,
+        **more,
+    }
+
+
+@pytest.mark.parametrize(
+    ("bad", "message"),
+    [
+        ({"fields": {}, "evidence": [{"source": "a", "text": "x"}]}, "id가 없다"),
+        ({"id": "x", "fields": [], "evidence": []}, "fields가 객체가 아니다"),
+        ({"id": "x", "fields": {}, "evidence": []}, "evidence가 비었거나"),
+        ({"id": "x", "fields": {}, "evidence": [{"source": "a"}]}, "source와 text"),
+        (
+            {
+                "id": "x",
+                "fields": {},
+                "evidence": [{"source": "a", "text": "t"}],
+                "more_evidence": "더",
+            },
+            "more_evidence가 비었거나",
+        ),
+    ],
+)
+def test_input_contract(repo: Path, bad: dict, message: str) -> None:
+    """입력 계약에 어긋나면 줄 번호와 까닭을 보이고 돌지 않는다."""
+    passed(repo)
+    r = judge(repo, "run", "example", write_items(repo, [item("ok"), bad]))
+    assert r.returncode == 1
+    assert "in.jsonl:2 입력 계약" in r.stderr and message in r.stderr
+
+
+def test_record_pins_input_file(repo: Path) -> None:
+    """기록에 입력 파일과 그 지문이 남는다."""
+    passed(repo)
+    path = write_items(repo, [item("x")])
+    assert judge(repo, "run", "example", path).returncode == 0
+    got = records(repo)[0]["prov"]["input"]
+    assert got["file"] == path
+    assert got["sha256"] == hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def test_output_schema_confidence(repo: Path) -> None:
+    """확신도가 0~1이 아니면 그 판정은 쓰지 않는다."""
+    passed(repo)
+    use_judge(repo, BAD_CONFIDENCE)
+    assert judge(repo, "run", "example", write_items(repo, [item("x")])).returncode == 0
+    card = [c for c in records(repo)[0]["cards"] if c["card"] == "same-concept"][0]
+    assert records(repo)[0]["conclusion"] == "보류"
+    assert "confidence는 0~1" in card["why"]
+
+
+def test_judge_is_isolated(repo: Path, tmp_path: Path) -> None:
+    """판정자는 새 빈 폴더에서 돌고, 질문에 정답이나 다른 결과가 없다."""
+    passed(repo)
+    use_judge(repo, SPY)
+    spy = tmp_path / "spy.jsonl"
+    path = write_items(repo, [item("x", answer="같다"), item("y", answer="다르다")])
+    assert judge(repo, "run", "example", path, env={"SPY": str(spy)}).returncode == 0
+    seen = [json.loads(line) for line in spy.read_text("utf-8").splitlines()]
+    assert len(seen) == 2
+    assert seen[0]["cwd"] != seen[1]["cwd"]
+    for s in seen:
+        assert s["files"] == []
+        assert Path(s["cwd"]).resolve() != repo.resolve()
+        assert set(s["query"]) == {"question", "labels", "prompt", "fields", "evidence"}
+        assert "같다" not in json.dumps(s["query"]["fields"], ensure_ascii=False)
+
+
+def test_unsure_widens_evidence_then_abstains(repo: Path) -> None:
+    """불확실하면 more_evidence를 더해 다시 묻고, 그래도 불확실하면 보류한다."""
+    passed(repo)
+    use_judge(repo, WIDER)
+    more = [{"source": "c", "text": "다른 자료"}]
+    path = write_items(repo, [item("wide", more_evidence=more), item("narrow")])
+    assert judge(repo, "run", "example", path).returncode == 0
+    wide, narrow = records(repo)
+    assert wide["conclusion"] == "같다" and wide["expanded"] is True
+    assert narrow["conclusion"] == "보류" and narrow["why"] == "불확실"
+    assert "expanded" not in narrow
+
+
+def test_split_judge_cards_abstain(repo: Path) -> None:
+    """판정 카드끼리 답이 갈리면 근거를 넓혀도 갈리는 한 보류한다."""
+    passed(repo)
+    use_judge(repo, SPLIT)
+
+    def add_card(cards: list) -> None:
+        cards.append(dict(cards[1], id="same-thing", question="둘이 같은 대상인가?"))
+
+    edit(repo, "cards.json", add_card)
+    passed_again = judge(repo, "check", "example")
+    assert passed_again.returncode == 0
+    more = [{"source": "c", "text": "다른 자료"}]
+    path = write_items(repo, [item("x", more_evidence=more)])
+    assert judge(repo, "run", "example", path).returncode == 0
+    rec = records(repo)[0]
+    assert rec["conclusion"] == "보류"
+    assert rec["why"] == "판정 카드끼리 갈림 (근거를 넓힌 뒤에도)"
+
+
+def test_token_cap_and_budget_alert(repo: Path) -> None:
+    """판정자가 낸 토큰을 세고, 경보 비율에 닿으면 알리고, 상한을 넘으면 보류한다."""
+    passed(repo)
+    use_judge(repo, SPY)
+    edit(repo, "task.json", lambda t: t.update(max_tokens=200, alert_at=0.5))
+    path = write_items(repo, [item(str(n)) for n in range(4)])
+    r = judge(repo, "run", "example", path, env={"SPY": os.devnull})
+    assert r.returncode == 0, r.stderr
+    assert "예산 경보: 토큰 110/200" in r.stderr
+    assert "판정자 호출 2번, 토큰 220" in r.stdout
+    capped = [
+        c for x in records(repo) for c in x["cards"] if c.get("why") == "비용 상한"
+    ]
+    assert len(capped) == 2
+
+
+def test_exam_shows_alpha_and_regression(repo: Path) -> None:
+    """시험은 코드별 α를 보이고, 직전에 맞힌 사례를 틀리면 회귀로 알린다."""
+    first = judge(repo, "exam", "example", "practice")
+    assert "코드별 α(판정자와 정답): 같다 1.000, 다르다 1.000" in first.stdout
+    assert "회귀" not in first.stdout
+    use_judge(repo, ALWAYS_SAME)
+    shutil.rmtree(repo / TASK / "cache")
+    second = judge(repo, "exam", "example", "practice")
+    assert "회귀: p2 (직전 시험에서 맞혔는데 이번에 틀림)" in second.stdout
+    last = json.loads((repo / TASK / "exam/last-practice-fake-1.json").read_text())
+    assert last["right"]["p2"] is False
+
+
+def test_alpha_values() -> None:
+    """명목 척도 α: 완전 일치 1, 우연 수준 0 근처, 한 값뿐이면 정할 수 없음."""
+    from importlib.machinery import SourceFileLoader
+    from importlib.util import module_from_spec, spec_from_loader
+
+    path = ROOT / "template/scripts/{% if judge %}judge.py{% endif %}"
+    loader = SourceFileLoader("judge_mod", str(path))
+    spec = spec_from_loader("judge_mod", loader)
+    assert spec is not None
+    mod = module_from_spec(spec)
+    loader.exec_module(mod)
+    assert mod.alpha([("a", "a"), ("b", "b")]) == 1.0
+    assert mod.alpha([("a", "a"), ("a", "a")]) is None
+    # Krippendorff(2011) 2평정자 명목 예: 일치 8/10 → α = 1 - (4/20)/(2*10*10/(20*19)).
+    pairs = [("a", "a")] * 4 + [("b", "b")] * 4 + [("a", "b"), ("b", "a")]
+    assert abs(mod.alpha(pairs) - (1 - 0.2 / (200 / 380))) < 1e-9
+
+
+def test_nightly(repo: Path) -> None:
+    """야간 입력이 없으면 아무것도 하지 않고, 있으면 돌려 보고를 쓴다. 멈추면 1."""
+    report = repo / "report.md"
+    none = judge(repo, "nightly", "--report", str(report))
+    assert none.returncode == 0 and not report.exists()
+    edit(repo, "task.json", lambda t: t.update(nightly="exam/practice.jsonl"))
+    stopped = judge(repo, "nightly", "--report", str(report))
+    assert stopped.returncode == 1
+    assert "**example**: 멈춤: 판정자 fake-1의 시험 결과가 없다" in report.read_text()
+    passed(repo)
+    ok = judge(repo, "nightly", "--report", str(report))
+    assert ok.returncode == 0, ok.stderr
+    text = report.read_text("utf-8")
+    assert "**example**: 다르다 1, 같다 2 (호출" in text or "같다 2, 다르다 1" in text
+
+
+def test_nightly_workflow(rendered: Path) -> None:
+    """켜면 야간 워크플로가 생긴다. main이 그대로면 건너뛰고, 이슈 하나를 갱신한다."""
+    wf = (rendered / ".github/workflows/judge-nightly.yml").read_text("utf-8")
+    assert "python3 scripts/judge.py nightly --report report.md" in wf
+    assert '"$last" == "$GITHUB_SHA"' in wf
+    assert "TITLE: 판정 야간 실행" in wf
+    assert "gh issue edit" in wf and "gh issue create" in wf

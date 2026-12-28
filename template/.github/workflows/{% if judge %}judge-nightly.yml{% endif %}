@@ -1,0 +1,58 @@
+# 하루 한 번 판정 야간 실행(aind ADR-0019 7번, ADR-0011 「하루 한 번 배경」).
+# task.json에 야간 입력 칸(nightly)이 있는 과제만 돈다. 없으면 아무것도 하지 않는다.
+# 결과는 이슈 하나("판정 야간 실행")를 갱신한다. main이 지난 성공 실행 뒤 바뀌지 않았으면
+# 건너뛴다(손으로 돌리면 늘 돈다). 비용 상한은 과제마다 이 실행 한 번 단위다(task.json).
+# 판정자 명령이 이 실행 환경에서 돌 수 있어야 한다. 로컬 모델만 쓰는 과제는 nightly를 두지 않는다.
+name: judge-nightly
+on:
+  schedule:
+    - cron: "30 18 * * *" # 매일 03:30 KST
+  workflow_dispatch:
+permissions:
+  contents: read
+  issues: write
+  actions: read
+concurrency:
+  group: judge-nightly
+  cancel-in-progress: false
+env:
+  TITLE: 판정 야간 실행
+jobs:
+  nightly:
+    runs-on: ubuntu-latest
+    steps:
+      - id: changed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          last=$(gh run list -R "$GITHUB_REPOSITORY" --workflow judge-nightly.yml --branch main --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [[ "$GITHUB_EVENT_NAME" == "schedule" && "$last" == "$GITHUB_SHA" ]]; then
+            echo "main이 지난 실행($last) 뒤 바뀌지 않아 건너뛴다."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.changed.outputs.run == 'true'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - if: steps.changed.outputs.run == 'true'
+        id: judge
+        run: |
+          status=0
+          python3 scripts/judge.py nightly --report report.md || status=$?
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+      - if: steps.changed.outputs.run == 'true' && hashFiles('report.md') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          open=$(gh issue list -R "$GITHUB_REPOSITORY" --state open --search "\"$TITLE\" in:title" --json number,title --jq "[.[] | select(.title == env.TITLE)][0].number // empty")
+          if [[ -n "$open" ]]; then
+            gh issue edit "$open" -R "$GITHUB_REPOSITORY" --body-file report.md
+          else
+            gh issue create -R "$GITHUB_REPOSITORY" --title "$TITLE" --body-file report.md
+          fi
+      - if: steps.judge.outputs.status != '' && steps.judge.outputs.status != '0'
+        run: |
+          echo "멈춘 과제가 있다. 이슈 「$TITLE」를 본다."
+          exit 1

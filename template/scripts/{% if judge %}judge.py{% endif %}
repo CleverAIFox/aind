@@ -12,12 +12,25 @@
 
 판정자는 함수다: 명령 하나가 표준 입력으로 JSON 하나를 받아 JSON 하나를 낸다.
 도구와 상태가 없다. 출력은 ``label``, ``citations``(``source``, ``quote``),
-``confidence``를 갖는다.
+``confidence``(0~1)를 갖고, ``usage``(``input_tokens``, ``output_tokens``)를 낼 수 있다.
+
+- 입력 계약: 사례마다 ``id``, ``fields``(객체), ``evidence``(``source``와 ``text``의
+  목록, 하나 이상)가 있어야 한다. ``more_evidence``는 검색을 넓힐 때 더할 근거다.
+  기록에는 입력 파일과 사례의 지문(sha256)이 남는다.
+- 격리: 판정자는 부를 때마다 새 빈 폴더에서 돈다. 질문에는 정답, 다른 카드나 이전
+  판정의 결과가 들어가지 않는다.
+- 집계: 판정 카드가 불확실하거나(``min_confidence`` 아래) 판정 카드끼리 갈리면
+  ``more_evidence``를 더해 한 번 더 묻는다. 그래도 그러면 ``보류``(사람에게)다.
+- 비용: 실행 한 번에 호출 ``max_calls``와 토큰 ``max_tokens``(선택)를 넘지 않는다.
+  ``alert_at``(기본 0.8)에 닿으면 예산 경보를 낸다.
+- 보정: 시험은 코드별 Krippendorff α(판정자와 정답, 명목 척도)를 보이고, 직전
+  시험에서 맞힌 사례를 이번에 틀리면 회귀로 알린다.
 
 명령:
     python3 scripts/judge.py check <과제>                  묶음에 빠진 것이 있으면 1
     python3 scripts/judge.py exam <과제> practice|final    판정자 시험
     python3 scripts/judge.py run <과제> <입력.jsonl>        판정(시험에 통과한 판정자만)
+    python3 scripts/judge.py nightly [--report 파일]       야간 실행(task.json nightly)
 
 표준 라이브러리만 쓴다.
 """
@@ -27,8 +40,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 import sys
+import tempfile
 import uuid
 from collections import Counter
 from datetime import UTC, datetime
@@ -58,12 +73,99 @@ def load_json(path: Path) -> Any:
         raise Refused(f"{path}를 읽지 못했다({e})") from None
 
 
+def evidence_problem(evidence: Any, name: str) -> str | None:
+    """근거 목록의 모양이 틀렸으면 그 까닭."""
+    if not isinstance(evidence, list) or not evidence:
+        return f"{name}가 비었거나 목록이 아니다"
+    for e in evidence:
+        if not (
+            isinstance(e, dict)
+            and isinstance(e.get("source"), str)
+            and isinstance(e.get("text"), str)
+        ):
+            return f"{name}의 항목마다 source와 text(글)가 있어야 한다"
+    return None
+
+
+def item_problem(item: Any) -> str | None:
+    """입력 계약(id, fields, evidence, 선택 more_evidence)에 어긋나면 그 까닭."""
+    if not isinstance(item, dict):
+        return "사례가 객체가 아니다"
+    if not isinstance(item.get("id"), str | int) or isinstance(item.get("id"), bool):
+        return "id가 없다"
+    if not isinstance(item.get("fields"), dict):
+        return "fields가 객체가 아니다"
+    why = evidence_problem(item.get("evidence"), "evidence")
+    if why is None and "more_evidence" in item:
+        why = evidence_problem(item["more_evidence"], "more_evidence")
+    return why
+
+
 def load_items(path: Path) -> list[dict]:
-    """JSONL 한 줄에 사례 하나(id, fields, evidence의 source와 text)."""
+    """JSONL 한 줄에 사례 하나. 입력 계약에 어긋나면 Refused(줄 번호와 까닭)."""
     if not path.exists():
         raise Refused(f"{path}가 없다")
-    lines = path.read_text("utf-8").splitlines()
-    return [json.loads(line) for line in lines if line.strip()]
+    items = []
+    for n, line in enumerate(path.read_text("utf-8").splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            item = json.loads(line)
+        except json.JSONDecodeError:
+            raise Refused(f"{path}:{n}이 JSON이 아니다") from None
+        if why := item_problem(item):
+            raise Refused(f"{path}:{n} 입력 계약: {why}")
+        items.append(item)
+    return items
+
+
+def output_problem(out: Any, labels: list[str]) -> str | None:
+    """출력 스키마(label, citations, confidence)에 어긋나면 그 까닭."""
+    if not isinstance(out, dict) or out.get("label") not in labels:
+        return "출력 형식이 맞지 않음"
+    cites = out.get("citations")
+    if not isinstance(cites, list) or not all(
+        isinstance(c, dict)
+        and isinstance(c.get("source"), str)
+        and isinstance(c.get("quote"), str)
+        for c in cites
+    ):
+        return "출력 형식이 맞지 않음(citations)"
+    conf = out.get("confidence")
+    if (
+        isinstance(conf, bool)
+        or not isinstance(conf, int | float)
+        or not 0 <= conf <= 1
+    ):
+        return "출력 형식이 맞지 않음(confidence는 0~1)"
+    return None
+
+
+def alpha(pairs: list[tuple[str, str]]) -> float | None:
+    """두 평정자(판정자, 정답)의 명목 척도 Krippendorff α. 정할 수 없으면 None."""
+    counts: Counter = Counter()
+    for a, b in pairs:
+        counts[(a, b)] += 1
+        counts[(b, a)] += 1
+    n = 2 * len(pairs)
+    per: Counter = Counter()
+    for (a, _), k in counts.items():
+        per[a] += k
+    if n < 2:
+        return None
+    observed = sum(k for (a, b), k in counts.items() if a != b) / n
+    expected = sum(per[a] * per[b] for a in per for b in per if a != b) / (n * (n - 1))
+    return None if expected == 0 else 1 - observed / expected
+
+
+def alpha_by_code(got: list[str], answers: list[str], labels: list[str]) -> dict:
+    """코드(라벨)마다 "그 코드인가"를 두 값으로 본 α, 그리고 전체 α."""
+    out: dict[str, float | None] = {}
+    for code in labels:
+        pairs = zip(got, answers, strict=True)
+        out[code] = alpha([(str(g == code), str(a == code)) for g, a in pairs])
+    out["전체"] = alpha(list(zip(got, answers, strict=True)))
+    return out
 
 
 def sha256(data: bytes) -> str:
@@ -167,6 +269,21 @@ def citations_ok(output: dict, item: dict) -> bool:
     )
 
 
+def absolute(command: list[str]) -> list[str]:
+    """명령의 인자 가운데 저장소 안의 상대 경로를 절대 경로로(빈 폴더에서 돌리려고)."""
+    return [str(Path(a).resolve()) if Path(a).exists() else a for a in command]
+
+
+def tokens_of(out: dict, query: str, stdout: str) -> tuple[int, bool]:
+    """호출 한 번의 토큰 수와 어림인지. 판정자가 usage를 내지 않으면 글자 수 / 4."""
+    usage = out.get("usage") if isinstance(out, dict) else None
+    if isinstance(usage, dict):
+        used = [usage.get(k) for k in ("input_tokens", "output_tokens")]
+        if all(isinstance(u, int) for u in used):
+            return sum(used), False  # type: ignore[arg-type]
+    return math.ceil((len(query) + len(stdout)) / 4), True
+
+
 class Runner:
     """카드를 돌리고 판정자를 부르고 결론을 낸다. 같은 입력은 다시 부르지 않는다."""
 
@@ -174,7 +291,31 @@ class Runner:
         self.task = task
         self.use_judge = use_judge
         self.calls = 0
+        self.tokens = 0
+        self.estimated = False
+        self.alerts: list[str] = []
         self.cache = task.dir / "cache"
+
+    def limits(self) -> list[tuple[str, int, int]]:
+        """(이름, 쓴 양, 상한). 토큰 상한은 task.json에 있을 때만."""
+        spec = self.task.spec
+        out = [("호출", self.calls, int(spec["max_calls"]))]
+        if "max_tokens" in spec:
+            out.append(("토큰", self.tokens, int(spec["max_tokens"])))
+        return out
+
+    def over_budget(self) -> bool:
+        """상한에 닿았나."""
+        return any(used >= cap for _, used, cap in self.limits())
+
+    def check_alert(self) -> None:
+        """예산의 alert_at(기본 0.8)에 처음 닿으면 경보를 한 번 낸다."""
+        share = float(self.task.spec.get("alert_at", 0.8))
+        for name, used, cap in self.limits():
+            if used >= cap * share and not any(a.startswith(name) for a in self.alerts):
+                msg = f"{name} {used}/{cap}"
+                self.alerts.append(msg)
+                print(f"예산 경보: {msg}", file=sys.stderr)
 
     def ask(self, card: dict, item: dict) -> tuple[dict | None, str]:
         """판정자를 부른다. (출력, 까닭). 출력이 쓸 수 없으면 None."""
@@ -191,28 +332,37 @@ class Runner:
         cached = self.cache / f"{key}.json"
         if cached.exists():
             return json.loads(cached.read_text("utf-8")), "캐시"
-        if self.calls >= int(t.spec["max_calls"]):
+        if self.over_budget():
             return None, "비용 상한"
         self.calls += 1
-        p = subprocess.run(
-            j["command"],
-            input=json.dumps(query),
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+        text = json.dumps(query, ensure_ascii=False)
+        # 격리: 부를 때마다 새 빈 폴더. 다른 판정, 기록, 정답을 상대 경로로 못 본다.
+        with tempfile.TemporaryDirectory(prefix="judge-") as work:
+            p = subprocess.run(
+                absolute(j["command"]),
+                input=text,
+                capture_output=True,
+                text=True,
+                check=False,
+                cwd=work,
+            )
         try:
             out = json.loads(p.stdout) if p.returncode == 0 else None
         except json.JSONDecodeError:
             out = None
-        if not isinstance(out, dict) or out.get("label") not in t.spec["labels"]:
-            return None, "출력 형식이 맞지 않음"
+        used, guess = tokens_of(out or {}, text, p.stdout)
+        self.tokens += used
+        self.estimated |= guess
+        self.check_alert()
+        if why := output_problem(out, t.spec["labels"]):
+            return None, why
         self.cache.mkdir(parents=True, exist_ok=True)
         cached.write_text(json.dumps(out, ensure_ascii=False), "utf-8")
         return out, "호출"
 
-    def decide(self, item: dict) -> dict:
-        """사례 하나의 카드 결과와 결론. 규칙이 정하면 규칙, 아니면 판정자."""
+    def cards(self, item: dict) -> list[dict]:
+        """사례 하나의 카드 결과."""
+        floor = float(self.task.spec.get("min_confidence", 0))
         results = []
         for card in self.task.cards:
             why = fired(card, item)
@@ -233,14 +383,52 @@ class Runner:
                     r["label"], r["why"] = None, how
                 elif not citations_ok(out, item):
                     r["label"], r["why"] = None, "인용이 근거 원문에 없음"
+                elif out["confidence"] < floor:
+                    r["label"], r["why"] = None, "불확실"
+                    r["output"] = out
                 else:
                     r["label"], r["output"] = out["label"], out
             results.append(r)
+        return results
+
+    def decide(self, item: dict) -> dict:
+        """사례 하나의 결론. 규칙이 정하면 규칙, 아니면 판정자.
+
+        불확실하거나 갈리면 근거를 넓혀 한 번 더 묻고, 그래도 그러면 보류(사람에게).
+        """
+        results = self.cards(item)
+        expanded = False
+        if unsettled(results) and item.get("more_evidence"):
+            wider = {**item, "evidence": item["evidence"] + item["more_evidence"]}
+            results, expanded = self.cards(wider), True
         decided = [r for r in results if r.get("label") not in (None, ABSTAIN)]
         by_rule = [r for r in decided if r["owner"] == "rule"]
-        pick = (by_rule or decided or [None])[0]
-        label = pick["label"] if pick else ABSTAIN
-        return {"id": item.get("id"), "conclusion": label, "cards": results}
+        why = unsettled(results)
+        if by_rule:
+            label = by_rule[0]["label"]
+        elif why == "판정 카드끼리 갈림":
+            label = ABSTAIN
+        else:
+            label = decided[0]["label"] if decided else ABSTAIN
+        out = {"id": item.get("id"), "conclusion": label, "cards": results}
+        if expanded:
+            out["expanded"] = True
+        if label == ABSTAIN and why and not by_rule:
+            out["why"] = why + (" (근거를 넓힌 뒤에도)" if expanded else "")
+        return out
+
+
+def unsettled(results: list[dict]) -> str | None:
+    """판정 카드가 불확실하거나 서로 갈렸으면 그 까닭(규칙이 정했으면 None)."""
+    if any(r.get("owner") == "rule" and r.get("label") for r in results):
+        return None
+    judged = [r for r in results if r.get("owner") == "judge" and r.get("fired")]
+    labels = {r["label"] for r in judged if r.get("label") not in (None, ABSTAIN)}
+    if len(labels) > 1:
+        return "판정 카드끼리 갈림"
+    if any(r.get("why") == "불확실" for r in judged):
+        return "불확실"
+    return None
 
 
 def exam(name: str, which: str) -> int:
@@ -268,6 +456,8 @@ def exam(name: str, which: str) -> int:
 
     score = {"judge": acc(got), "always_same": acc([common] * len(items))}
     score["rules_only"] = acc(rules)
+    alphas = alpha_by_code(got, answers, task.spec["labels"])
+    regressed = regressions(task, which, items, got, answers)
     passed = (
         score["judge"] >= criteria["min_accuracy"]
         and score["judge"] > score["always_same"]
@@ -282,6 +472,12 @@ def exam(name: str, which: str) -> int:
         f"  기준: {criteria['min_accuracy']} 이상이고 두 비교 대상보다 높다 → "
         + ("통과" if passed else "떨어짐")
     )
+    shown = ", ".join(
+        f"{k} {'정할 수 없음' if v is None else f'{v:.3f}'}" for k, v in alphas.items()
+    )
+    print(f"  코드별 α(판정자와 정답): {shown}")
+    for r in regressed:
+        print(f"  회귀: {r} (직전 시험에서 맞혔는데 이번에 틀림)")
     if which == "final":
         record = {
             **task.versions(),
@@ -293,6 +489,7 @@ def exam(name: str, which: str) -> int:
             "score": score,
             "pass": passed,
             "n": len(items),
+            "alpha": alphas,
         }
         record["at"] = datetime.now(UTC).isoformat(timespec="seconds")
         result_path.write_text(
@@ -300,6 +497,21 @@ def exam(name: str, which: str) -> int:
         )
         print(f"  결과: {result_path}")
     return 0 if passed else 1
+
+
+def regressions(
+    task: Task, which: str, items: list[dict], got: list[str], answers: list[str]
+) -> list[str]:
+    """직전 시험에서 맞힌 사례 가운데 이번에 틀린 것. 이번 결과를 남긴다.
+
+    ``exam/last-<묶음>-<판정자>.json``에 사례별 정답 여부와 판을 둔다(추적한다).
+    """
+    path = task.dir / f"exam/last-{which}-{task.judge['id']}.json"
+    now = {str(i["id"]): g == a for i, g, a in zip(items, got, answers, strict=True)}
+    before = load_json(path).get("right", {}) if path.exists() else {}
+    record = {"versions": task.versions(), "right": now}
+    path.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", "utf-8")
+    return [k for k, ok in now.items() if before.get(k) and not ok]
 
 
 def gate(task: Task) -> None:
@@ -323,11 +535,15 @@ def gate(task: Task) -> None:
         raise Refused(f"판이 바뀌어 다시 시험 본다: {', '.join(diff)}")
 
 
-def run(name: str, inputs: Path) -> int:
-    """판정하고 기록을 남긴다(PROV-O: 결과는 개체, 실행은 활동, 판정자는 행위자)."""
+def run(name: str, inputs: Path, summary: dict | None = None) -> int:
+    """판정하고 기록을 남긴다(PROV-O: 결과는 개체, 실행은 활동, 판정자는 행위자).
+
+    summary를 주면 결론 수, 호출, 토큰, 경보, 기록 경로를 채운다(야간 실행 보고).
+    """
     task = Task(name)
     gate(task)
     items = load_items(inputs)
+    file_hash = sha256(inputs.read_bytes())
     runner = Runner(task)
     run_id = uuid.uuid4().hex[:12]
     started = datetime.now(UTC).isoformat(timespec="seconds")
@@ -339,13 +555,72 @@ def run(name: str, inputs: Path) -> int:
             d = runner.decide(item)
             d["prov"] = {
                 "activity": {"id": run_id, "started": started},
+                "input": {"file": str(inputs), "sha256": file_hash},
                 "agent": task.versions(),
                 "used": sha256(json.dumps(item, sort_keys=True).encode()),
             }
             f.write(json.dumps(d, ensure_ascii=False) + "\n")
             print(f"{d['id']}\t{d['conclusion']}")
-    print(f"기록: {path} (판정자 호출 {runner.calls}번)")
+    approx = " 어림" if runner.estimated else ""
+    print(f"기록: {path} (판정자 호출 {runner.calls}번, 토큰{approx} {runner.tokens})")
+    if summary is not None:
+        conclusions = Counter(
+            json.loads(line)["conclusion"]
+            for line in path.read_text("utf-8").splitlines()
+        )
+        summary.update(
+            conclusions=dict(conclusions),
+            calls=runner.calls,
+            tokens=runner.tokens,
+            estimated=runner.estimated,
+            alerts=runner.alerts,
+            record=str(path),
+        )
     return 0
+
+
+def nightly(report: Path | None) -> int:
+    """야간 실행: task.json에 야간 입력 칸(``nightly``)이 있는 과제를 돌린다.
+
+    비용 상한은 과제마다 실행 한 번(이 야간 실행) 단위다. 보고를 Markdown으로 쓴다.
+    멈춘 과제가 있으면 1. 돌릴 과제가 없으면 보고를 쓰지 않고 0.
+    """
+    tasks = sorted(d.name for d in ROOT.glob("*") if (d / "task.json").exists())
+    planned = []
+    for name in tasks:
+        spec = load_json(ROOT / name / "task.json")
+        if isinstance(spec, dict) and spec.get("nightly"):
+            planned.append((name, ROOT / name / spec["nightly"]))
+    if not planned:
+        print("야간 실행할 과제가 없다(task.json의 nightly).")
+        return 0
+    lines = ["# 판정 야간 실행", ""]
+    stopped = 0
+    for name, inputs in planned:
+        info: dict = {}
+        try:
+            run(name, inputs, info)
+        except Refused as e:
+            stopped += 1
+            lines.append(f"- **{name}**: 멈춤: {e}")
+            continue
+        counts = ", ".join(f"{k} {v}" for k, v in sorted(info["conclusions"].items()))
+        approx = " 어림" if info["estimated"] else ""
+        use = f"호출 {info['calls']}, 토큰{approx} {info['tokens']}"
+        line = f"- **{name}**: {counts} ({use})"
+        if info["alerts"]:
+            line += f" 예산 경보: {', '.join(info['alerts'])}"
+        lines.append(line)
+    lines += [
+        "",
+        "기록(records/)은 이 실행 환경에만 남는다. "
+        "보존할 판정은 로컬에서 다시 돌려 커밋한다.",
+    ]
+    text = "\n".join(lines) + "\n"
+    print(text)
+    if report:
+        report.write_text(text, "utf-8")
+    return 1 if stopped else 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -359,6 +634,7 @@ def main(argv: list[str] | None = None) -> int:
     r = sub.add_parser("run")
     r.add_argument("task")
     r.add_argument("inputs", type=Path)
+    sub.add_parser("nightly").add_argument("--report", type=Path)
     a = p.parse_args(argv)
     try:
         if a.cmd == "check":
@@ -367,6 +643,8 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         if a.cmd == "exam":
             return exam(a.task, a.set)
+        if a.cmd == "nightly":
+            return nightly(a.report)
         return run(a.task, a.inputs)
     except Refused as e:
         print(f"판정 멈춤: {e}", file=sys.stderr)
