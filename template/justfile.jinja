@@ -79,6 +79,12 @@ judge *args:
 ship msg evidence="":
     bash scripts/ship.sh "$@"
 
+# 스킬 6단계의 시험(docs/guides/skills.md). 예: just skill-trial run <스킬> / just skill-trial check <스킬>
+# 과제 3개를 스킬 없이 3번, 있이 3번 돌려 나아졌을 때만 「합친다」. 결과는 .agents/skills/<스킬>/trials.json
+[group('가끔')]
+skill-trial *args:
+    python3 scripts/skill_trial.py "$@"
+
 # 예: just close 12 "#15에서 끝냄". 칸마다 상태(했다 #PR 등)가 없으면 닫지 않는다
 # 이슈를 손으로 닫고, issue-checklist가 다시 열지 않았는지 실제 상태를 읽어 보인다
 [group('가끔')]
