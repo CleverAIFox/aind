@@ -82,11 +82,12 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 
 승인 구역 룰셋(ADR-0017): `review`(코드 소유자 검토, AIND-Bot은 PR로 우회)와 `renovate-branches`(`renovate/**` 브랜치는 AIND-Bot만 갱신)는 `.github/rulesets/`에 있다. 사용자가 자기 터미널에서 저장소 하나씩 켠다. 순서와 확인, 되돌리기는 #112에 있다.
 
-```bash
-python3 scripts/rulesets.py show dotfiles                    # 지금 룰셋 보기
-python3 scripts/rulesets.py apply dotfiles renovate-branches  # 켜고 확인
-python3 scripts/rulesets.py off dotfiles review               # 지우지 않고 끄기(on으로 다시 켠다)
-```
+| 명령 | 하는 일 |
+| --- | --- |
+| `python3 scripts/rulesets.py show dotfiles` | 지금 룰셋 보기 |
+| `python3 scripts/rulesets.py apply dotfiles renovate-branches` | 켜고 확인 |
+| `python3 scripts/rulesets.py check dotfiles review` | 확인만 |
+| `python3 scripts/rulesets.py off dotfiles review` | 지우지 않고 끄기(`on`으로 다시 켠다) |
 
 ## 구조
 
