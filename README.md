@@ -110,7 +110,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 | 코드 | `kind=code` | MIT, 버그·기능·조사 이슈 양식, 의존성 검토(취약점·GPL 계열 차단), CodeQL, ADR 양식과 기준, 문서 주석 규칙, C4 그림(`docs/c4/*.c4`, LikeC4)을 CI에서 그려 GitHub Pages에 올리는 워크플로(ADR-0015) |
 | Python | `python` 선택 | ruff(훅), pyright·pytest(CI), ruff·pyright 설정 |
 | Java | `java` 선택 | Spotless·Error Prone·시험(CI, Gradle) |
-| Node | `node` 선택 | Biome(훅·CI), tsc·시험(CI) |
+| Node | `node` 선택 | Biome(훅·CI), tsc·시험(CI). 화면 기본: 여우 테마(`src/fox-theme.css`, brand에서 생성), 글자 대비 훅(`scripts/theme_contrast.py`), `just ui-init`(shadcn/ui 공식 CLI, Base UI·Luma, Pretendard, ADR-0020) |
 | 판정 | `judge=true`(기본 끔) | LLM 판정 틀(ADR-0018, ADR-0019): 판정 설계 묶음(`judge/tasks/<과제>/`), 러너 `scripts/judge.py`와 `just judge check\|exam\|run`. 판정자는 하나, 바깥 정답 시험(연습·잠근 최종·비교 대상 둘·미리 정한 기준)에 통과해야 판정한다. 인용 검증, 입력 지문 캐시, 호출 상한, PROV 기록. 예시 과제는 가짜 판정자로 돈다 |
 
 ### 파일 소유

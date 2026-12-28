@@ -17,6 +17,12 @@ HERE = Path(__file__).parent
 TOK = json.loads((HERE / "tokens.json").read_text(encoding="utf-8"))
 P, SEM, COMP = TOK["primitive"], TOK["semantic"], TOK["component"]
 MODES = ("light", "dark")
+# shadcn/ui 화면의 여우 테마(aind#157). 템플릿 node 층이 주고, 대비는 템플릿 스크립트가 잰다.
+TEMPLATE = HERE.parent / "template"
+FOX_THEME = (
+    TEMPLATE / "{% if 'node' in languages %}{{ node_dir }}{% endif %}/src/fox-theme.css"
+)
+CONTRAST = TEMPLATE / "scripts/{% if 'node' in languages %}theme_contrast.py{% endif %}"
 
 # 로고 색. light는 밝은 타일, dark는 어두운 타일
 FOX = {
@@ -127,6 +133,120 @@ def css() -> str:
         out
         + "  --c-page-bg: var(--s-ground);\n  --c-page-text: var(--s-ink);\n  --c-text-muted: var(--s-ink-muted);\n}\n"
     )
+
+
+def fox_theme() -> str:
+    """shadcn/ui 화면의 여우 테마 CSS. tokens.json의 theme, font, radius로 만든다.
+
+    저장소의 index.css가 이 파일을 불러오고 대표색(primary, primary-foreground,
+    ring)만 덮어쓴다. 모양은 Biome 형식(탭)이다.
+    """
+    theme, radius = TOK["theme"], TOK["radius"]
+    font = TOK["font"]["sans"]
+
+    def block(mode: str) -> str:
+        return "".join(f"\t--{k}: {v};\n" for k, v in theme[mode].items())
+
+    return f"""/* 여우 테마: shadcn/ui 화면의 색, 글꼴, 둥글기. aind brand/tokens.json에서 자동 생성(brand/build.py). 직접 고치지 않는다.
+ * 템플릿 갱신 때 덮어쓴다. 저장소는 src/index.css에서 이 파일을 불러오고 대표색(--primary, --primary-foreground, --ring)만 덮어쓴다.
+ * 글자 대비는 scripts/theme_contrast.py가 잰다(aind#157). */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* 글꼴은 앱에 넣는다(CDN을 쓰지 않는다). 가변 woff2 한 벌이다 */
+@import "pretendard/dist/web/variable/pretendardvariable.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {{
+\t--font-sans:
+\t\t{font.replace(", sans-serif", ",\n\t\tsans-serif")};
+\t--font-heading: var(--font-sans);
+\t--radius-sm: calc(var(--radius) * 0.6);
+\t--radius-md: calc(var(--radius) * 0.8);
+\t--radius-lg: var(--radius);
+\t--radius-xl: calc(var(--radius) * 1.4);
+\t--radius-2xl: calc(var(--radius) * 1.8);
+\t--radius-3xl: calc(var(--radius) * 2.2);
+\t--radius-4xl: calc(var(--radius) * 2.6);
+\t--color-background: var(--background);
+\t--color-foreground: var(--foreground);
+\t--color-card: var(--card);
+\t--color-card-foreground: var(--foreground);
+\t--color-popover: var(--card);
+\t--color-popover-foreground: var(--foreground);
+\t--color-primary: var(--primary);
+\t--color-primary-foreground: var(--primary-foreground);
+\t--color-secondary: var(--muted);
+\t--color-secondary-foreground: var(--foreground);
+\t--color-muted: var(--muted);
+\t--color-muted-foreground: var(--muted-foreground);
+\t--color-accent: var(--muted);
+\t--color-accent-foreground: var(--foreground);
+\t--color-destructive: var(--destructive);
+\t--color-warn: var(--warn);
+\t--color-border: var(--border);
+\t--color-input: var(--input);
+\t--color-ring: var(--ring);
+\t--color-sidebar: var(--sidebar);
+\t--color-sidebar-foreground: var(--foreground);
+\t--color-sidebar-primary: var(--primary);
+\t--color-sidebar-primary-foreground: var(--primary-foreground);
+\t--color-sidebar-accent: var(--sidebar-accent);
+\t--color-sidebar-accent-foreground: var(--foreground);
+\t--color-sidebar-border: var(--border);
+\t--color-sidebar-ring: var(--ring);
+}}
+
+:root {{
+\tcolor-scheme: light;
+\t--radius: {radius["base"]};
+{block("light")}}}
+
+.dark {{
+\tcolor-scheme: dark;
+{block("dark")}}}
+
+@layer base {{
+\t* {{
+\t\t@apply border-border outline-ring/50;
+\t}}
+\tbody {{
+\t\t@apply bg-background text-foreground font-sans text-sm antialiased;
+\t\tword-break: keep-all;
+\t}}
+\tbutton:not(:disabled) {{
+\t\tcursor: pointer;
+\t}}
+}}
+
+/* 움직임을 줄이라고 하면 부품이 정한 움직임까지 끈다. 부품의 값을 이기려면 !important가 있어야 한다 */
+@media (prefers-reduced-motion: reduce) {{
+\t*,
+\t*::before,
+\t*::after {{
+\t\t/* biome-ignore lint/complexity/noImportantStyles: 부품의 움직임을 이겨야 한다 */
+\t\tanimation: none !important;
+\t\t/* biome-ignore lint/complexity/noImportantStyles: 부품의 움직임을 이겨야 한다 */
+\t\ttransition: none !important;
+\t}}
+}}
+"""
+
+
+def contrast_tool():
+    """템플릿의 대비 검사 스크립트(theme_contrast.py)를 모듈로 읽는다."""
+    import importlib.machinery
+    import importlib.util
+
+    # 파일 이름이 copier 조건(.py로 끝나지 않음)이라 로더를 직접 준다.
+    loader = importlib.machinery.SourceFileLoader("theme_contrast", str(CONTRAST))
+    spec = importlib.util.spec_from_loader("theme_contrast", loader)
+    if spec is None:
+        raise RuntimeError(f"{CONTRAST}를 읽지 못했습니다.")
+    mod = importlib.util.module_from_spec(spec)
+    loader.exec_module(mod)
+    return mod
 
 
 def ring(a0: float, a1: float, n: int) -> tuple[list, list]:
@@ -329,8 +449,15 @@ def main() -> None:
             print(
                 f"{'통과' if r >= need else '실패'} {mode:5} {a} / {b}: {r:.2f} (기준 {need})"
             )
+    tool = contrast_tool()
+    theme = {":root": TOK["theme"]["light"], ".dark": TOK["theme"]["dark"]}
+    for mode, pair, r in tool.measure(theme):
+        bad += r < tool.NEED
+        print(f"{'통과' if r >= tool.NEED else '실패'} {mode} 테마 {pair}: {r:.2f}")
     if bad:
         sys.exit(f"색 대비 {bad}개가 기준 미달이라 파일을 만들지 않았습니다.")
+    FOX_THEME.parent.mkdir(parents=True, exist_ok=True)
+    FOX_THEME.write_text(fox_theme(), encoding="utf-8")
     for d in ("logo", "icon"):
         shutil.rmtree(HERE / d, ignore_errors=True)
         (HERE / d).mkdir()

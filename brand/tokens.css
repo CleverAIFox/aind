@@ -57,15 +57,14 @@
   --s-error: var(--p-red-700);
   --s-error-line: var(--p-red-600);
   --s-error-ground: var(--p-red-50);
-  --font-sans: "IBM Plex Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
-  --size-title: 32px;
-  --size-heading: 24px;
-  --size-input: 19px;
-  --size-body: 17px;
-  --size-label: 15px;
-  --radius-card: 28px;
-  --radius-button: 18px;
-  --radius-input: 16px;
+  --font-sans: "Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --size-body: 14px;
+  --size-small: 13px;
+  --size-caption: 12px;
+  --radius-base: 0.625rem;
+  --radius-card: calc(0.625rem * 2.6);
+  --radius-button: calc(0.625rem * 2.6);
+  --radius-input: calc(0.625rem * 2.2);
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {

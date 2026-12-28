@@ -1,0 +1,113 @@
+/* 여우 테마: shadcn/ui 화면의 색, 글꼴, 둥글기. aind brand/tokens.json에서 자동 생성(brand/build.py). 직접 고치지 않는다.
+ * 템플릿 갱신 때 덮어쓴다. 저장소는 src/index.css에서 이 파일을 불러오고 대표색(--primary, --primary-foreground, --ring)만 덮어쓴다.
+ * 글자 대비는 scripts/theme_contrast.py가 잰다(aind#157). */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+/* 글꼴은 앱에 넣는다(CDN을 쓰지 않는다). 가변 woff2 한 벌이다 */
+@import "pretendard/dist/web/variable/pretendardvariable.css";
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+	--font-sans:
+		"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic",
+		sans-serif;
+	--font-heading: var(--font-sans);
+	--radius-sm: calc(var(--radius) * 0.6);
+	--radius-md: calc(var(--radius) * 0.8);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) * 1.4);
+	--radius-2xl: calc(var(--radius) * 1.8);
+	--radius-3xl: calc(var(--radius) * 2.2);
+	--radius-4xl: calc(var(--radius) * 2.6);
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+	--color-card: var(--card);
+	--color-card-foreground: var(--foreground);
+	--color-popover: var(--card);
+	--color-popover-foreground: var(--foreground);
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+	--color-secondary: var(--muted);
+	--color-secondary-foreground: var(--foreground);
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+	--color-accent: var(--muted);
+	--color-accent-foreground: var(--foreground);
+	--color-destructive: var(--destructive);
+	--color-warn: var(--warn);
+	--color-border: var(--border);
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+	--color-sidebar: var(--sidebar);
+	--color-sidebar-foreground: var(--foreground);
+	--color-sidebar-primary: var(--primary);
+	--color-sidebar-primary-foreground: var(--primary-foreground);
+	--color-sidebar-accent: var(--sidebar-accent);
+	--color-sidebar-accent-foreground: var(--foreground);
+	--color-sidebar-border: var(--border);
+	--color-sidebar-ring: var(--ring);
+}
+
+:root {
+	color-scheme: light;
+	--radius: 0.625rem;
+	--background: oklch(1 0 0);
+	--foreground: oklch(0.21 0.012 240);
+	--card: oklch(1 0 0);
+	--primary: oklch(0.5 0.1 237);
+	--primary-foreground: oklch(1 0 0);
+	--muted: oklch(0.965 0.004 240);
+	--muted-foreground: oklch(0.5 0.015 240);
+	--destructive: oklch(0.55 0.2 27);
+	--warn: oklch(0.53 0.15 45);
+	--border: oklch(0.92 0.005 240);
+	--input: oklch(0.9 0.006 240);
+	--ring: oklch(0.62 0.1 237);
+	--sidebar: oklch(0.975 0.004 240);
+	--sidebar-accent: oklch(0.93 0.008 240);
+}
+
+.dark {
+	color-scheme: dark;
+	--background: oklch(0.2 0.01 245);
+	--foreground: oklch(0.96 0.004 240);
+	--card: oklch(0.24 0.012 245);
+	--primary: oklch(0.75 0.1 232);
+	--primary-foreground: oklch(0.2 0.03 240);
+	--muted: oklch(0.28 0.012 245);
+	--muted-foreground: oklch(0.72 0.015 240);
+	--destructive: oklch(0.7 0.18 25);
+	--warn: oklch(0.8 0.12 60);
+	--border: oklch(1 0 0 / 9%);
+	--input: oklch(1 0 0 / 14%);
+	--ring: oklch(0.65 0.1 235);
+	--sidebar: oklch(0.165 0.01 245);
+	--sidebar-accent: oklch(0.26 0.014 245);
+}
+
+@layer base {
+	* {
+		@apply border-border outline-ring/50;
+	}
+	body {
+		@apply bg-background text-foreground font-sans text-sm antialiased;
+		word-break: keep-all;
+	}
+	button:not(:disabled) {
+		cursor: pointer;
+	}
+}
+
+/* 움직임을 줄이라고 하면 부품이 정한 움직임까지 끈다. 부품의 값을 이기려면 !important가 있어야 한다 */
+@media (prefers-reduced-motion: reduce) {
+	*,
+	*::before,
+	*::after {
+		/* biome-ignore lint/complexity/noImportantStyles: 부품의 움직임을 이겨야 한다 */
+		animation: none !important;
+		/* biome-ignore lint/complexity/noImportantStyles: 부품의 움직임을 이겨야 한다 */
+		transition: none !important;
+	}
+}
