@@ -14,13 +14,16 @@ setup:
 {%- endif %}
     python3 scripts/keychain.py list
 
-# 커밋 전 검사 전체 실행. 도구별 지침 파일은 git이 추적하지 않는 것까지 찾고, justfile 틀어짐도 본다.
+# 커밋 전 검사 전체 실행. 도구별 지침 파일은 git이 추적하지 않는 것까지 찾고, justfile 틀어짐도 본다.{% if 'python' in languages %} import 계약([tool.importlinter])이 있으면 lint-imports도 돌린다.{% endif %}
 [group('매일')]
 check:
     pre-commit run --all-files
     python3 .claude/hooks/guard.py --scan .
     python3 scripts/skills.py --check
     python3 scripts/just_lint.py justfile
+{%- if 'python' in languages %}
+    python3 scripts/import_contracts.py
+{%- endif %}
 
 # 시험 전부(켠 언어 층마다의 check-*를 부른다)
 [group('매일')]
