@@ -213,3 +213,28 @@ def test_recipes_exist() -> None:
     assert "\nagent-key path:\n    python3 scripts/agent_token.py store" in justfile
     assert "\nagent-check:\n    python3 scripts/agent_token.py check\n" in justfile
     assert "\nagent *cmd:\n    python3 scripts/agent_token.py run" in justfile
+
+
+def test_env_shows_step5_settings_without_secrets(tmp_path: Path) -> None:
+    """env는 5단계의 Claude Code 설정 값만 보인다. 키체인과 GitHub는 부르지 않는다."""
+    env = {**os.environ, "HOME": str(tmp_path), "AIND_SECURITY": "/nonexistent"}
+    r = subprocess.run(
+        [sys.executable, str(SCRIPT), "env"],
+        capture_output=True,
+        text=True,
+        env=env,
+        check=False,
+    )
+    assert r.returncode == 0, r.stderr
+    got = json.loads(r.stdout)["env"]
+    assert got["AIND_AGENT_ACCOUNT"] == "app"
+    assert got["GH_CONFIG_DIR"] == f"{tmp_path}/.config/aind/agent-gh"
+    helper = "credential.https://github.com.helper"
+    assert [got[f"GIT_CONFIG_KEY_{i}"] for i in (0, 1)] == [helper, helper]
+    # 빈 값이 앞의 도우미(osxkeychain 등)를 지우고 gh만 남긴다.
+    assert [got[f"GIT_CONFIG_VALUE_{i}"] for i in (0, 1)] == [
+        "",
+        "!gh auth git-credential",
+    ]
+    assert got["GIT_CONFIG_COUNT"] == "2"
+    assert not any("TOKEN" in k for k in got)
