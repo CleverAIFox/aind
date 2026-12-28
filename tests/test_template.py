@@ -881,6 +881,7 @@ COMMON_BUTTONS = {"setup", "sync", "check", "ship", "clean"}
 SHIP_GH = """#!/usr/bin/env bash
 echo "$*" >> "$GH_LOG"
 case "$*" in
+  "pr view "*closingIssuesReferences*) echo '{"mergedAt": null}' ;;
   "pr view "*) echo "$GH_STATE" ;;
   "pr list "*) echo "[]" ;;
   "pr create "*) cat "${@: -1}" >> "$GH_LOG" ;;
