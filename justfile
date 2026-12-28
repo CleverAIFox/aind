@@ -51,6 +51,11 @@ status:
 release-check:
     python3 scripts/release_check.py
 
+# 이슈를 손으로 닫고 실제 상태를 읽는다(template/scripts/closes.py). 하위 저장소의 just close와 같다.
+[group('가끔')]
+close number note="":
+    python3 template/scripts/closes.py close "$@"
+
 # aind가 받은 일(template/scripts/inbox.py). 하위 저장소의 just inbox와 같다. 읽기만 한다.
 [group('매일')]
 inbox:
