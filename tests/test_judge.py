@@ -432,7 +432,9 @@ def test_alpha_values() -> None:
 
     path = ROOT / "template/scripts/{% if judge %}judge.py{% endif %}"
     loader = SourceFileLoader("judge_mod", str(path))
-    mod = module_from_spec(spec_from_loader("judge_mod", loader))
+    spec = spec_from_loader("judge_mod", loader)
+    assert spec is not None
+    mod = module_from_spec(spec)
     loader.exec_module(mod)
     assert mod.alpha([("a", "a"), ("b", "b")]) == 1.0
     assert mod.alpha([("a", "a"), ("a", "a")]) is None
