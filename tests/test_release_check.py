@@ -41,7 +41,8 @@ def test_release_runs_check_first_without_blocking() -> None:
     """just release-check가 있고, just release가 먼저 부르되 막지 않는다."""
     justfile = (ROOT / "justfile").read_text("utf-8")
     assert "\nrelease-check:\n    python3 scripts/release_check.py\n" in justfile
-    release = justfile.split("\nrelease version:\n", 1)[1]
+    assert '\nrelease version:\n    bash scripts/release.sh "$@"\n' in justfile
+    release = (ROOT / "scripts/release.sh").read_text("utf-8")
     assert "python3 scripts/release_check.py || true" in release.split("pending=")[0]
 
 

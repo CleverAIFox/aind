@@ -54,6 +54,11 @@ COMMON_FILES = {
     "scripts/skills.py",
     "scripts/pr_evidence.py",
     "scripts/keychain.py",
+    "scripts/ship.sh",
+    "scripts/sync.py",
+    "scripts/wait_pr.py",
+    "scripts/milestone.py",
+    "scripts/just_lint.py",
     "secrets.txt",
     ".agents/skills/README.md",
     "docs/guides/commit.md",
@@ -638,7 +643,8 @@ def test_aind_bot_key_lives_in_main_only_environment() -> None:
     assert wf["jobs"]["renovate"]["environment"] == "aind-bot"
     justfile = (ROOT / "justfile").read_text("utf-8")
     assert "gh secret set AIND_BOT_PRIVATE_KEY --env aind-bot" in justfile
-    release = justfile.split("\nrelease version:\n", 1)[1].split("\n\n", 1)[0]
+    assert '\nrelease version:\n    bash scripts/release.sh "$@"\n' in justfile
+    release = (ROOT / "scripts/release.sh").read_text("utf-8")
     assert release.index("gh release create") < release.index(
         "gh workflow run renovate.yml --ref main"
     )
@@ -1148,10 +1154,14 @@ def test_sync_calls_prune_then_clean(repo: tuple[Path, dict]) -> None:
     justfile = (path / "justfile").read_text(encoding="utf-8")
     sync = justfile.split("\nsync:")[1].split("\n\n")[0]
     lines = [line.strip() for line in sync.strip().splitlines()]
-    assert lines.count("python3 scripts/prune_branches.py") == 1
-    assert lines.count("just clean") == 1
-    assert lines.index("python3 scripts/prune_branches.py") < lines.index("just clean")
+    assert lines.count("python3 scripts/sync.py") == 1
+    script = (path / "scripts/sync.py").read_text(encoding="utf-8")
+    body = script.split("def main()", 1)[1]
+    assert body.count('"prune_branches.py"') == 1
+    assert body.count('run("just", "clean")') == 1
+    assert body.index('"prune_branches.py"') < body.index('run("just", "clean")')
     assert "git clean" not in justfile
+    assert '"clean", "-' not in script
 
 
 def test_sync_tail_matches_060_then_import(repo: tuple[Path, dict]) -> None:
@@ -1413,9 +1423,15 @@ def test_justfile_can_make_milestone(repo: tuple[Path, dict]) -> None:
     """just milestone이 마일스톤을 만들고, 이미 있으면 그대로 둔다."""
     path, _ = repo
     justfile = (path / "justfile").read_text(encoding="utf-8")
-    assert '\nmilestone version desc="":' in justfile
-    assert "grep -qxF" in justfile
-    assert "-X POST 'repos/{owner}/{repo}/milestones'" in justfile
+    assert (
+        '\nmilestone version desc="":\n    python3 scripts/milestone.py "$@"'
+        in justfile
+    )
+    script = (path / "scripts/milestone.py").read_text(encoding="utf-8")
+    assert 'f"{API}?state=all", "--paginate"' in script
+    assert "if version in titles:" in script
+    assert '"-X", "POST", API' in script
+    assert 'API = "repos/{owner}/{repo}/milestones"' in script
 
 
 FORBIDDEN_AGENT_FILES = [
@@ -1866,7 +1882,8 @@ def test_warmstart_does_not_list_twice(tmp_path: Path) -> None:
 def test_warmstart_adds_to_repos_after_create() -> None:
     """just new는 GitHub 저장소를 만든 바로 뒤에 repos.txt에 더한다."""
     justfile = (ROOT / "justfile").read_text("utf-8")
-    recipe = justfile.split("\nnew name dir", 1)[1].split("\n\n", 1)[0]
+    assert '\nnew name dir *copier_args:\n    bash scripts/new_repo.sh "$@"' in justfile
+    recipe = (ROOT / "scripts/new_repo.sh").read_text("utf-8")
     create = recipe.index('gh repo create "$repo"')
     add = recipe.index('scripts/repos.py" add "$repo" "$dir"')
     assert create < add < recipe.index("just setup")
@@ -1882,8 +1899,8 @@ def test_warmstart_fails_when_renovate_misses_repo(tmp_path: Path) -> None:
 
 def test_warmstart_uses_full_template_url() -> None:
     """Renovate가 태그를 찾도록 기본 템플릿 주소는 전체 https 주소다."""
-    justfile = (ROOT / "justfile").read_text("utf-8")
-    assert "${AIND_TEMPLATE:-https://github.com/CleverAIFox/aind.git}" in justfile
+    script = (ROOT / "scripts/new_repo.sh").read_text("utf-8")
+    assert "${AIND_TEMPLATE:-https://github.com/CleverAIFox/aind.git}" in script
 
 
 def test_warmstart_refuses_non_empty_dir(tmp_path: Path) -> None:

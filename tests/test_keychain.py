@@ -242,8 +242,9 @@ def test_generated_repo_wiring(tmp_path: Path) -> None:
     assert '\nsecret *args:\n    python3 scripts/keychain.py "$@"\n' in justfile
     setup = justfile.split("\nsetup:\n", 1)[1].split("\n\n", 1)[0]
     assert setup.rstrip().endswith("python3 scripts/keychain.py list")
-    ship = justfile.split('\nship msg evidence="":\n', 1)[1]
-    first = ship.index("python3 scripts/keychain.py check-env")
+    assert '\nship msg evidence="":\n    bash scripts/ship.sh "$@"\n' in justfile
+    ship = (path / "scripts/ship.sh").read_text("utf-8")
+    first = ship.index('python3 "$here/keychain.py" check-env')
     assert first < ship.index("git status --porcelain")
     config = yaml.safe_load((path / ".pre-commit-config.yaml").read_text("utf-8"))
     hook = next(

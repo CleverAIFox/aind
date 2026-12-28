@@ -346,8 +346,7 @@ def test_follow_succeeds_with_result_only(tmp_path: Path) -> None:
 
 def test_release_rehearses_before_tag_and_follows_after_watch() -> None:
     """release는 태그 전에 예행연습, Renovate 실행을 지켜본 뒤 이어 달리기."""
-    text = (ROOT / "justfile").read_text("utf-8")
-    body = text.split("\nrelease version:")[1]
+    body = (ROOT / "scripts/release.sh").read_text("utf-8")
     rehearse = body.index("release_relay.py rehearse")
     tag = body.index("gh release create")
     watch = body.index("gh run watch")

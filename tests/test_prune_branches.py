@@ -225,15 +225,17 @@ def test_branch_moved_after_lookup_is_kept(setup, monkeypatch) -> None:
 @pytest.mark.parametrize(
     ("justfile", "script"),
     [
-        ("justfile", "template/scripts/prune_branches.py"),
-        ("template/justfile.jinja", "scripts/prune_branches.py"),
+        ("justfile", "template/scripts/sync.py"),
+        ("template/justfile.jinja", "scripts/sync.py"),
     ],
 )
 def test_sync_prunes_before_clean(justfile: str, script: str) -> None:
-    """aind와 템플릿의 sync가 prune 다음에 clean을 부르고, 둘 다 빠지지 않는다."""
+    """aind와 템플릿의 sync가 같은 sync.py를 부르고, 그 안은 prune 다음 clean이다."""
     text = (ROOT / justfile).read_text("utf-8")
     sync = text.split("\nsync:")[1].split("\n\n")[0]
     lines = [line.strip() for line in sync.strip().splitlines()]
     assert lines.count(f"python3 {script}") == 1
-    assert lines.count("just clean") == 1
-    assert lines.index(f"python3 {script}") < lines.index("just clean")
+    body = (ROOT / "template/scripts/sync.py").read_text("utf-8").split("def main()")[1]
+    assert body.count('"prune_branches.py"') == 1
+    assert body.count('run("just", "clean")') == 1
+    assert body.index('"prune_branches.py"') < body.index('run("just", "clean")')
