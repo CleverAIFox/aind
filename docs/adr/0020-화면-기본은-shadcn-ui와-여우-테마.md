@@ -1,5 +1,5 @@
 ---
-status: proposed
+status: accepted
 date: 2026-12-28
 decision-makers: CleverAIFox
 ---
@@ -58,12 +58,12 @@ brand 2판(ADR-0012의 테마 위계)은 화면 코드가 `--c-` 컴포넌트 �
 - 좋은 점: 새 화면이 같은 부품과 같은 테마로 시작한다. 접근성(키보드, 초점, 역할)을 부품이 갖는다.
 - 좋은 점: 대표색을 바꿔도 대비 검사가 커밋 때 막는다.
 - 나쁜 점: node 층의 의존성이 는다(Tailwind 4, Base UI, shadcn 부품, Pretendard).
-- 나쁜 점: 시안에 성공 색이 없다. shadcn 화면에서 성공은 기호와 글로만 보인다.
+- 시안에 없던 성공 색(`success`, 초록)을 더했다(사용자 지시 2026-12-28). 밝은 테마 `oklch(0.5 0.12 150)`, 어두운 테마 `oklch(0.78 0.14 152)`이다. 성공도 ✓ 기호와 글을 함께 적는다.
 - 나쁜 점: 14px 본문은 brand 2판의 "어두운 화면에서 15px 이상" 판단을 되돌린다(사용자 결정).
 
 ### 확인 방법
 
-- `tests/test_brand.py`: `fox-theme.css`가 `tokens.json`에서 만든 것과 같고, 대비 58개(29쌍 × 두 테마)가 모두 4.5:1 이상이다.
+- `tests/test_brand.py`: `fox-theme.css`가 `tokens.json`에서 만든 것과 같고, 대비 68개(34쌍 × 두 테마)가 모두 4.5:1 이상이다.
 - `tests/test_ui_theme.py`: node 층에 테마, 훅, 버튼이 생긴다. 낮은 대비의 대표색은 막힌다. `ui-init`의 세 길(새 프로젝트, CLI 없음, 이미 깐 저장소)을 확인한다.
 - 진짜 CLI로 깐 앱과 brand 2판 미리 보기를 밝은·어두운 화면에서 찍어 비교했다(aind#157 PR).
 

@@ -185,6 +185,7 @@ def fox_theme() -> str:
 \t--color-accent-foreground: var(--foreground);
 \t--color-destructive: var(--destructive);
 \t--color-warn: var(--warn);
+\t--color-success: var(--success);
 \t--color-border: var(--border);
 \t--color-input: var(--input);
 \t--color-ring: var(--ring);

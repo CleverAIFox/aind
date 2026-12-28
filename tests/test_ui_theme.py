@@ -85,7 +85,7 @@ def test_contrast_passes_for_template_theme(repo: Path) -> None:
     """템플릿 테마는 밝은·어두운 테마 모두 통과한다(node_dir는 답 파일에서 찾는다)."""
     r = contrast(repo)
     assert r.returncode == 0, r.stdout
-    assert "글자 대비 58개 모두 4.5:1 이상" in r.stdout
+    assert "글자 대비 68개 모두 4.5:1 이상" in r.stdout
 
 
 def test_contrast_blocks_low_primary_override(repo: Path) -> None:
