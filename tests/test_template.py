@@ -1525,9 +1525,31 @@ BLOCKED_BASH = [
     "cp AGENTS.md HERMES.md",
     "git mv NOTES.md .cursorrules",
     "mkdir -p .kiro/steering && tee .kiro/steering/a.md < x",
+    # heredoc 본문이라도 셸이 받으면 명령이다.
+    "bash <<'EOF'\ngit push --force\nEOF",
+    "cat <<EOF | sh\ngit push -f origin main\nEOF",
+    "ssh host bash -s <<-EOF\n\tgit push origin +main\n\tEOF",
+    # 끝 줄이 없으면 heredoc이 아니다(본문인 척 숨기지 못한다).
+    "cat <<EOF\ngit push --force",
+    # heredoc이 끝난 뒤, 줄을 바꾼 뒤, 주석 뒤, 이어 쓴 줄의 강제 푸시
+    "cat > a.txt <<'EOF'\nx\nEOF\ngit push --force",
+    "echo x\ngit push origin +main",
+    "# 설명: don't\ngit push --force",
+    "git push origin main \\\n  --force",
 ]
 
 ALLOWED_BASH = [
+    # heredoc 본문(데이터)과 다음 줄의 명령은 git push의 인자가 아니다(오탐 2026-12-28).
+    "cat > body.md <<'EOF'\n"
+    'branch="work/$(date +%Y%m%d-%H%M%S)"\n'
+    'git push -u origin "$branch"\n'
+    "rm -f x\n"
+    "EOF\n"
+    "just ship 'feat: x'",
+    "git push -u origin work/x\nrm -f .tmp/a",
+    "git push origin work/x\ndate +%Y",
+    "python3 - <<'EOF'\nprint('git push --force')\nEOF",
+    'gh issue comment 1 --body "줄 하나\ngit push --force 는 막힌다"',
     "git push",
     "git push -u origin work/x",
     "git push origin my-feature",

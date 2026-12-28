@@ -5,7 +5,8 @@
 바꾸거나 명령을 이어 붙이면 빠져나간다. 이 훅은 명령을 토막 내어 다시 본다.
 
 막는 것:
-    - 강제 푸시(``--force``, ``-f``, ``--force-with-lease``, ``+`` refspec)
+    - 강제 푸시(``--force``, ``-f``, ``--force-with-lease``, ``+`` refspec).
+      heredoc 본문은 셸이 받을 때만 명령으로 본다(aind 2026-12-28 오탐)
     - 훅 건너뛰기(``--no-verify``, ``git commit -n``, ``SKIP=``,
       ``core.hooksPath`` 바꾸기)
     - 프로젝트가 ``.claude/human-only.txt``에 적은 "사람만 치는 명령"
@@ -80,6 +81,88 @@ def tokenize(command: str) -> list[str]:
         return list(lexer)
     except ValueError:
         return command.split()
+
+
+# heredoc 본문을 명령으로 읽는 것. 이것이 받는 본문만 명령으로 검사한다.
+SHELLS = {"bash", "sh", "zsh", "dash", "ksh", "fish", "source", ".", "eval"}
+
+
+def split_heredocs(command: str) -> tuple[str, list[tuple[list[str], str]]]:
+    """Heredoc 본문을 떼어 낸다: (본문을 뺀 명령, [(여는 줄의 낱말, 본문)]).
+
+    ``cat > f <<'EOF'`` 의 본문은 명령이 아니라 데이터다. 본문의 ``git push``나
+    ``date +%Y`` 를 명령으로 읽으면 잘못 막는다. 따옴표 안의 ``<<`` 는 낱말
+    하나로 남아 heredoc으로 보지 않는다. 끝 줄이 없으면 heredoc이 아니라고 보고
+    줄을 그대로 둔다(본문인 척 명령을 숨기지 못하게).
+    """
+    lines = command.split("\n")
+    kept: list[str] = []
+    bodies: list[tuple[list[str], str]] = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        kept.append(line)
+        i += 1
+        words = tokenize(line)
+        for j, word in enumerate(words[:-1]):
+            if word != "<<":
+                continue
+            delim = words[j + 1]
+            tabs = delim.startswith("-")
+            delim = delim.removeprefix("-")
+            ends = [
+                k
+                for k in range(i, len(lines))
+                if (lines[k].lstrip("\t") if tabs else lines[k]) == delim
+            ]
+            if not ends:
+                continue
+            bodies.append((words, "\n".join(lines[i : ends[0]])))
+            i = ends[0] + 1
+    return "\n".join(kept), bodies
+
+
+def lines_as_commands(command: str) -> str:
+    """따옴표와 주석 밖의 줄바꿈을 명령 구분(``;``)으로 바꾼다.
+
+    다음 줄의 ``-f`` 나 ``+`` 가 앞 줄 ``git push`` 의 인자로 읽히지 않게 한다.
+    줄 끝의 역빗금(이어 쓰기)은 빈칸으로 본다.
+    """
+    out: list[str] = []
+    quote = ""
+    comment = False
+    word_start = True
+    i = 0
+    while i < len(command):
+        c = command[i]
+        nxt = command[i + 1] if i + 1 < len(command) else ""
+        if comment:
+            comment = c != "\n"
+            out.append("\n;" if c == "\n" else c)
+            word_start = c == "\n"
+        elif quote:
+            if c == "\\" and quote == '"' and nxt:
+                out.append(c + nxt)
+                i += 1
+            else:
+                quote = "" if c == quote else quote
+                out.append(c)
+        elif c == "\\" and nxt:
+            out.append(" " if nxt == "\n" else c + nxt)
+            i += 1
+            word_start = nxt == "\n"
+        elif c == "\n":
+            out.append("\n;")
+            word_start = True
+        else:
+            if c in "'\"":
+                quote = c
+            elif c == "#" and word_start:
+                comment = True
+            word_start = c in " \t;&|()"
+            out.append(c)
+        i += 1
+    return "".join(out)
 
 
 def segments(tokens: list[str]) -> list[list[str]]:
@@ -209,7 +292,12 @@ def matches_rule(tokens: list[str], rule: list[str]) -> bool:
 def check_bash(command: str, rules: list[list[str]] | None = None) -> str | None:
     """명령 전체를 토막마다 본다."""
     rules = human_only_rules() if rules is None else rules
-    for seg in segments(tokenize(command)):
+    text, bodies = split_heredocs(command)
+    for words, body in bodies:
+        shell = any(PurePosixPath(w).name in SHELLS for w in words)
+        if shell and (reason := check_bash(body, rules)):
+            return reason
+    for seg in segments(tokenize(lines_as_commands(text))):
         for rule in rules:
             if matches_rule(seg, rule):
                 return f"`{' '.join(rule)}`는 사람만 칩니다(.claude/human-only.txt)."
