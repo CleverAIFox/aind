@@ -1,0 +1,53 @@
+#!/usr/bin/env python3
+"""``just check``의 import 계약 검사(aind#169). 계약이 있을 때만 돌린다.
+
+python 층의 ``pyproject.toml``(``{{ python_dir }}/pyproject.toml``)에 ``[tool.importlinter]``가
+있으면 그 폴더에서 ``uv run lint-imports``를 돌린다. 없으면 건너뛰고 0으로 끝난다.
+import-linter는 프로젝트의 개발 의존성에 둔다(판을 프로젝트가 고른다).
+
+    python3 scripts/import_contracts.py
+"""
+
+from __future__ import annotations
+
+import shutil
+import subprocess
+import sys
+import tomllib
+from pathlib import Path
+
+PYTHON_DIR = "{{ python_dir }}"
+
+
+def has_contracts(pyproject: Path) -> bool:
+    """pyproject.toml에 import-linter 설정이 있나."""
+    if not pyproject.exists():
+        return False
+    try:
+        data = tomllib.loads(pyproject.read_text("utf-8"))
+    except tomllib.TOMLDecodeError as e:
+        raise SystemExit(f"{pyproject}를 읽지 못했다: {e}") from None
+    return "importlinter" in data.get("tool", {})
+
+
+def main() -> int:
+    """계약이 있으면 lint-imports의 끝 코드, 없으면 0."""
+    root = Path(__file__).resolve().parents[1] / PYTHON_DIR
+    if not has_contracts(root / "pyproject.toml"):
+        print("import 계약 없음([tool.importlinter]): 건너뜀")
+        return 0
+    uv = shutil.which("uv")
+    if not uv:
+        print("uv가 없어 import 계약을 검사하지 못했다.", file=sys.stderr)
+        return 1
+    done = subprocess.run([uv, "run", "lint-imports"], cwd=root, check=False)
+    if done.returncode == 127:
+        print(
+            "lint-imports가 없다. import-linter를 개발 의존성에 넣는다.",
+            file=sys.stderr,
+        )
+    return done.returncode
+
+
+if __name__ == "__main__":
+    sys.exit(main())

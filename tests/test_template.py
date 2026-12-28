@@ -172,6 +172,9 @@ def test_expected_files(repo: tuple[Path, dict]) -> None:
         pdir = answers.get("python_dir", ".")
         prefix = "" if pdir == "." else f"{pdir}/"
         expected |= {f"{prefix}ruff.toml", f"{prefix}pyrightconfig.json"}
+        expected.add("scripts/import_contracts.py")
+    else:
+        assert "scripts/import_contracts.py" not in got
     assert expected <= got, f"빠진 파일: {sorted(expected - got)}"
 
 
