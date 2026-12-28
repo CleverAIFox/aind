@@ -56,6 +56,7 @@ COMMON_FILES = {
     "scripts/skills.py",
     "scripts/pr_evidence.py",
     "scripts/keychain.py",
+    "scripts/agent_token.py",
     "scripts/ship.sh",
     "scripts/sync.py",
     "scripts/wait_pr.py",

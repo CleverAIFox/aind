@@ -18,7 +18,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
-SCRIPT = ROOT / "scripts/agent_token.py"
+SCRIPT = ROOT / "template/scripts/agent_token.py"
 
 FAKE_SECURITY = """#!/usr/bin/env python3
 import json, os, sys
@@ -145,7 +145,7 @@ def test_store_refuses_other_files_and_keeps_them(tmp_path: Path) -> None:
 
 def test_jwt_is_signed_with_the_key(tmp_path: Path, key: Path) -> None:
     """JWT 서명이 키의 공개 키로 검증되고, 발급자는 App ID다."""
-    sys.path.insert(0, str(ROOT / "scripts"))
+    sys.path.insert(0, str(ROOT / "template/scripts"))
     import agent_token as at
 
     token = at.jwt(key.read_bytes(), now=1000)
@@ -210,9 +210,12 @@ def test_missing_key_says_how_to_store(tmp_path: Path) -> None:
 def test_recipes_exist() -> None:
     """just agent-key, agent-check, agent가 스크립트를 부른다."""
     justfile = (ROOT / "justfile").read_text("utf-8")
-    assert "\nagent-key path:\n    python3 scripts/agent_token.py store" in justfile
-    assert "\nagent-check:\n    python3 scripts/agent_token.py check\n" in justfile
-    assert "\nagent *cmd:\n    python3 scripts/agent_token.py run" in justfile
+    tpl = (ROOT / "template/justfile.jinja").read_text("utf-8")
+    for prefix, text in (("template/scripts", justfile), ("scripts", tpl)):
+        assert f"\nagent-key path:\n    python3 {prefix}/agent_token.py store" in text
+        assert f"\nagent-check:\n    python3 {prefix}/agent_token.py check\n" in text
+        assert f"\nagent *cmd:\n    python3 {prefix}/agent_token.py run" in text
+    assert not (ROOT / "scripts/agent_token.py").exists()
 
 
 def test_env_shows_step5_settings_without_secrets(tmp_path: Path) -> None:

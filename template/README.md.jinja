@@ -18,6 +18,7 @@ just setup
 | `just ship "docs: 무엇을 했나"` | 브랜치 생성 → 커밋 → PR → CI 통과 시 자동 병합 |
 | `just sync` | 병합 뒤 main 최신화, 지워진 브랜치 정리, 끝난 원격 작업 브랜치(`work/*`·`renovate/*`) 삭제, 깨지거나 나중에 바뀐 vault 노트 링크와 받지 않은 aind 판 알림 |
 | `just inbox` | 이 저장소가 받은 일(이슈, 초안 PR, 받지 않은 aind 판)을 처리할 순서대로 보기. 정리할 후보(끝났을 수 있는 열린 이슈)도 보인다 |
+| `just agent <명령>` | 명령 하나를 에이전트 App(CleverFox-Agent)의 설치 토큰으로 돌리기. 키는 `just agent-key`로 한 번 넣고 `just agent-check`로 확인한다. 아직 기본으로 켜지 않았다(aind#112) |
 | `just close <번호>` | 이슈를 손으로 닫기. 칸마다 상태가 없으면 닫지 않고, 닫은 뒤 실제 상태를 읽는다 |
 
 main에는 직접 푸시할 수 없다. 모든 변경은 PR과 CI를 거친다.

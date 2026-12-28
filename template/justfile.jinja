@@ -82,6 +82,23 @@ ship msg evidence="":
 close number note="":
     python3 scripts/closes.py close "$@"
 
+# 키 값은 화면과 명령줄에 나오지 않는다. 키는 기기마다 한 번 넣으면 모든 저장소가 쓴다. 예: just agent-key ~/Downloads/cleverfox-agent.pem
+# 에이전트 App(CleverFox-Agent)의 비공개 키를 키체인에 넣고, 다시 읽어 맞으면 키 파일을 지운다(aind ADR-0017)
+[group('가끔')]
+agent-key path:
+    python3 scripts/agent_token.py store "$1"
+
+# 키체인의 키로 CleverFox-Agent 설치 토큰을 만들 수 있는지 본다(값은 안 보임)
+[group('가끔')]
+agent-check:
+    python3 scripts/agent_token.py check
+
+# 아직 켜지 않았다(aind#112 5단계). 켜면 GitHub에 쓰는 명령은 이것으로 돌린다. 예: just agent gh pr list
+# 명령 하나를 CleverFox-Agent의 한 시간짜리 설치 토큰(GH_TOKEN)으로 돌린다. 커밋 작성자도 App 계정이다
+[group('가끔')]
+agent *cmd:
+    python3 scripts/agent_token.py run "$@"
+
 # 비밀값: just secret list | set <이름> | run <명령...>. 목록은 secrets.txt, 값은 키체인
 [group('가끔')]
 secret *args:
