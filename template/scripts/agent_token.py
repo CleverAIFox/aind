@@ -16,6 +16,9 @@
   git의 자격 증명 도우미 ``gh auth git-credential``도 이 값을 쓰므로 ``git push``도 App
   이름으로 올라간다. 커밋 작성자와 커미터도 App 계정(``BOT_NAME``)으로 둔다.
 
+템플릿의 모든 저장소에 있다(aind#112 5단계 준비). 켜기 전에는 ``just agent``로 부를 때만
+쓰인다. 키는 기기 하나에 한 번 넣으면 저장소마다 같은 키체인 항목을 쓴다.
+
 키체인 명령은 환경 변수 AIND_SECURITY로, GitHub API 주소는 AIND_GITHUB_API로 바꿀 수
 있다(시험용). 표준 라이브러리와 macOS의 ``security``, ``openssl``만 쓴다.
 """

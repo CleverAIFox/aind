@@ -1,8 +1,8 @@
 """guard.py의 에이전트 계정 검사(#112 5단계) 시험. 켜기 전에는 아무것도 바꾸지 않는다.
 
 켜는 값은 Claude Code 설정 env의 ``AIND_AGENT_ACCOUNT=app``이다
-(``scripts/agent_token.py env``가 보여 준다). 이 시험은 켜지 않은 상태와 켠 상태를
-모두 본다.
+(``python3 scripts/agent_token.py env``가 보여 준다). 이 시험은 켜지 않은 상태와
+켠 상태를 모두 본다.
 """
 
 from __future__ import annotations
