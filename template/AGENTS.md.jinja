@@ -84,3 +84,10 @@
 - 데이터를 분석해 결정의 근거로 쓰면 [docs/analysis/_template.md](docs/analysis/_template.md) 양식으로 분석 노트를 남긴다. 출력 로그는 남기지 않고 재현 명령을 적는다.
 - 문서 주석은 [docs/guides/docstring.md](docs/guides/docstring.md)를 따른다.
 {%- endif %}
+{%- if data_model %}
+
+## 데이터 모델
+
+- 표를 바꾸기 전에 `docs/db/model.md`를 먼저 고치고 사용자 승인을 받는다. 순서는 [docs/guides/data-model.md](docs/guides/data-model.md)를 따른다(개념 → 논리 → 물리 → 사용자 승인 → 마이그레이션 → 코드).
+- 이미 적용한 마이그레이션 파일은 고치지 않고 새 파일을 더한다. 모델과 마이그레이션이 어긋나면 훅과 CI가 막는다(`scripts/db_model.py`).
+{%- endif %}
