@@ -15,6 +15,7 @@ dev = [
   "pyyaml>=6",
   "rust-just>=1.59",
   "ruff>=0.17",
+  "sqlglot==30.41.0",
 ]
 
 [tool.uv]

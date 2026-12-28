@@ -14,6 +14,7 @@ _skip_if_exists:
   - .claude/outside-allow.txt
   - .gitignore
   - schema.yaml
+  - docs/db/model.md
   - secrets.txt
 
 project_name:
@@ -69,6 +70,12 @@ node_dir:
   help: Node 프로젝트 폴더(package.json 위치)
   default: "."
   when: "{{ 'node' in languages }}"
+
+data_model:
+  type: bool
+  help: 데이터 모델 층(aind#173). 모델링 안내, docs/db/model.md 양식, 모델과 마이그레이션을 견주는 검사를 둔다
+  default: false
+  when: "{{ kind == 'code' }}"
 
 judge:
   type: bool

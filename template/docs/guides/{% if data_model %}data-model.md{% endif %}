@@ -1,0 +1,44 @@
+# 데이터 모델링
+
+표를 만들기 전에 모델을 쓰고 사용자 승인을 받는다. 저장 위치(어느 DB, 어느 표, 어느 파일)를 먼저 정하면 같은 자료가 여러 곳에 생긴다. 한 행이 무엇인지 정하지 않은 표도 생긴다. 이 저장소에서 그렇게 된 일이 있다([vault 실패 기록: 모델보다 저장 위치를 먼저 정해 같은 자료가 여러 곳에 생김](https://github.com/CleverAIFox/vault/blob/main/50-incidents/모델보다%20저장%20위치를%20먼저%20정해%20같은%20자료가%20여러%20곳에%20생김.md)).
+
+## 순서
+
+| 단계 | 무엇을 | 어디에 |
+| --- | --- | --- |
+| 1. 개념 | 개체와 관계를 문장으로 쓴다. "앨범 하나에 곡이 여럿 있다"처럼 양쪽의 개수까지 쓴다. 그림(mermaid erDiagram)을 붙인다 | `docs/db/model.md` 1절 |
+| 2. 논리 | 표마다 아래 네 물음에 답한다 | 2절 |
+| 3. 물리 | 컬럼의 타입, 널, 키, 인덱스, 제약을 쓴다. DB 제품에 따라 다른 것(빈 글자열, 날짜, 큰 값)을 적는다 | 3절 |
+| 4. 사용자 승인 | 바뀐 모델을 보이고 승인받는다. PR 본문에 "사용자 승인"을 적는다 | PR |
+| 5. 마이그레이션 | 승인된 모델을 SQL로 옮긴다. 이미 적용한 파일은 고치지 않고 새 파일을 더한다 | 머리의 `migrations` 폴더 |
+| 6. 코드 | 표를 쓰는 코드를 쓴다 | |
+
+## 표마다 네 물음
+
+1. **한 행은 무엇인가?** "곡 하나", "어느 플레이리스트의 어느 곡이 몇 번째인지"처럼 한 문장으로 쓴다. 답이 둘이면 표가 둘이다.
+2. **무엇으로 구별하나?** 기본 키와 자연 키(사람이 구별하는 값)를 쓴다. 기본 키가 없는 표는 검사가 막는다([키](https://github.com/CleverAIFox/vault/blob/main/30-concepts/키(데이터베이스).md)).
+3. **이 값은 키에 딸린 값인가?** 키 전체에 딸리지 않는 값은 다른 표로 나눈다([함수 종속](https://github.com/CleverAIFox/vault/blob/main/30-concepts/함수%20종속.md), [정규화](https://github.com/CleverAIFox/vault/blob/main/30-concepts/정규화.md)). 목록을 컬럼 하나에 넣지 않는다. 다대다는 [연결 테이블](https://github.com/CleverAIFox/vault/blob/main/30-concepts/연결%20테이블.md)로 푼다.
+4. **같은 값이 다른 곳에도 있으면 원본은 어디인가?** 원본을 하나 정하고 나머지는 파생물로 적는다(4절). 일부러 겹쳐 두면([반정규화](https://github.com/CleverAIFox/vault/blob/main/30-concepts/반정규화.md)) 까닭과 맞추는 방법을 적는다.
+
+## 검사
+
+`docs/db/model.md`와 마이그레이션이 어긋나면 `just check`와 CI(pre-commit 훅 `db-model`)가 막는다.
+
+- 모델 없는 마이그레이션
+- 표·컬럼·기본 키·외래 키의 불일치
+- 기본 키 없는 표
+- 빈 「한 행은」
+- 읽지 못한 SQL
+
+SQL은 [sqlglot](https://github.com/tobymao/sqlglot)으로 읽는다. 방언은 모델 머리의 `dialect`다. 타입, 널, 인덱스, 제약은 견주지 않는다. 그것은 리뷰와 DB의 시험이 본다.
+
+## 근거
+
+- E. F. Codd, "A Relational Model of Data for Large Shared Data Banks"(1970) — [자료 노트](https://github.com/CleverAIFox/vault/blob/main/60-sources/관계형%20데이터%20모델(Codd).md)
+- P. P. Chen, "The Entity-Relationship Model"(1976) — [자료 노트](https://github.com/CleverAIFox/vault/blob/main/60-sources/개체-관계%20모델(Chen).md)
+- W. Kent, "A Simple Guide to Five Normal Forms in Relational Database Theory"(1983) — [자료 노트](https://github.com/CleverAIFox/vault/blob/main/60-sources/다섯%20정규형%20안내(Kent).md)
+- T. J. Teorey, D. Yang, J. P. Fry, "A Logical Design Methodology for Relational Databases Using the Extended Entity-Relationship Model"(1986) — [자료 노트](https://github.com/CleverAIFox/vault/blob/main/60-sources/확장%20ER%20모델을%20쓴%20관계형%20데이터베이스%20논리%20설계(Teorey·Yang·Fry).md)
+- R. Fagin, "Multivalued Dependencies and a New Normal Form for Relational Databases"(1977) — [자료 노트](https://github.com/CleverAIFox/vault/blob/main/60-sources/다치%20종속과%20제4정규형(Fagin).md)
+- 개체, 관계, 카디널리티, 파생 속성, LOB: vault `30-concepts/`
+
+물리 데이터 모델과 일대일 관계의 정의는 원자료를 찾지 못했다(vault#224). 이 안내는 그 둘을 정의하지 않고 쓴다.

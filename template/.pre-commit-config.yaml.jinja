@@ -67,6 +67,18 @@ repos:
         files: (^schema\.yaml|\.md)$
         require_serial: true
 {%- endif %}
+{%- if data_model %}
+  - repo: local
+    hooks:
+      # 모델(docs/db/model.md)이 표의 원본이다. 마이그레이션이 모델과 어긋나면 막는다(aind#173).
+      - id: db-model
+        name: data model matches migrations
+        entry: python scripts/db_model.py
+        language: python
+        additional_dependencies: [sqlglot==30.41.0]
+        pass_filenames: false
+        files: (^docs/db/model\.md|\.sql)$
+{%- endif %}
 {%- if 'python' in languages %}
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
