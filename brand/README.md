@@ -85,8 +85,8 @@ CleverFox-Agent는 `build.py`의 `AGENT_SVG`가 원본이다. 색 가운데 `tok
 | 글꼴 | Pretendard(가변 woff2를 앱에 넣음, CDN 없음), 대체 Apple SD Gothic Neo, Malgun Gothic | IBM Plex Sans KR(파일 없음) |
 | 글씨 크기 | 본문 14px(`text-sm`), 작은 글씨 12~13px | 본문 17px, 최소 15px |
 | 둥글기 | `--radius: .625rem`. Luma 부품은 카드와 버튼 2.6배, 입력 칸 2.2배 | 카드 28px, 버튼 18px, 입력 칸 16px |
-| 밝은 테마 색(oklch) | background 1 0 0, foreground .21 .012 240, primary .5 .1 237, muted .965 .004 240, muted-foreground .5 .015 240, destructive .55 .2 27, warn .53 .15 45, border .92 .005 240, sidebar .975 .004 240 | `semantic` 색 |
-| 어두운 테마 색(oklch) | background .2 .01 245, foreground .96 .004 240, card .24 .012 245, primary .75 .1 232, muted .28 .012 245, muted-foreground .72 .015 240, destructive .7 .18 25, warn .8 .12 60, sidebar .165 .01 245 | `semantic` 색 |
+| 밝은 테마 색(oklch) | background 1 0 0, foreground .21 .012 240, primary .5 .1 237, muted .965 .004 240, muted-foreground .5 .015 240, destructive .55 .2 27, warn .53 .15 45, success .5 .12 150(시안에 없어 더함), border .92 .005 240, sidebar .975 .004 240 | `semantic` 색 |
+| 어두운 테마 색(oklch) | background .2 .01 245, foreground .96 .004 240, card .24 .012 245, primary .75 .1 232, muted .28 .012 245, muted-foreground .72 .015 240, destructive .7 .18 25, warn .8 .12 60, success .78 .14 152(시안에 없어 더함), sidebar .165 .01 245 | `semantic` 색 |
 
 나머지 값(card, primary-foreground, input, ring, sidebar-accent, 어두운 테마의 border)은 시안을 옮긴 ptah `frontend/src/index.css`의 값이다. 전부 `tokens.json`의 `theme`에 있다.
 
@@ -109,6 +109,5 @@ cd brand && uv run --with cairosvg --with pillow build.py
 
 ## 확인하지 않은 것
 
-- 시안에는 성공 색이 없다. shadcn/ui 화면에서 성공은 기호(✓)와 글로만 보인다(`--c-success-*`는 shadcn을 쓰지 않는 화면에 남아 있다).
 - 비슷한 상표가 있는지 찾아보지 않았다.
 - 사람들에게 보여 주고 시험하지 않았다.

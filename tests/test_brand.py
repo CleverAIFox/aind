@@ -111,6 +111,17 @@ def test_fox_theme_contrast(build: types.ModuleType) -> None:
     assert [r for r in rows if r[2] < 4.5] == []
 
 
+def test_fox_theme_has_success(build: types.ModuleType) -> None:
+    """성공 색이 두 테마에 있고, 대비 검사와 Tailwind 이름(text-success)에 들어간다."""
+    for mode in ("light", "dark"):
+        assert build.TOK["theme"][mode]["success"].startswith("oklch(")
+    pairs = {(a, b, c) for a, b, c in build.contrast_tool().PAIRS if a == "success"}
+    for bg in ("background", "card", "sidebar", "sidebar-accent"):
+        assert ("success", bg, None) in pairs
+    assert ("success", "background", "success/10") in pairs
+    assert "\t--color-success: var(--success);\n" in build.fox_theme()
+
+
 def test_regeneration_is_fast(build: types.ModuleType) -> None:
     """다시 만들기와 대비 검사가 CI 10초 상한 안에서 넉넉히 끝난다."""
     start = time.perf_counter()
