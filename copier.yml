@@ -11,6 +11,7 @@ _skip_if_exists:
   - README.md
   - PROJECT.md
   - .claude/human-only.txt
+  - .claude/outside-allow.txt
   - .gitignore
   - schema.yaml
   - secrets.txt

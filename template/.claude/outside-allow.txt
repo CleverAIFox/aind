@@ -1,0 +1,10 @@
+# 저장소 밖이어도 새 파일을 만들 수 있는 곳. Claude Code의 .claude/hooks/guard.py가 본다(aind#156).
+# 이 파일은 프로젝트가 소유한다. 템플릿 갱신 때 덮어쓰지 않는다. 사람이 적는다.
+#
+# 한 줄에 하나, glob 모양(~는 홈 폴더). 폴더를 적으면 그 아래 전부가 된다.
+# 기본으로 허용하는 곳(guard.py의 ALLOW_DEFAULT): 저장소 안(.tmp/ 포함), /dev/*,
+# 에이전트 메모리 폴더(~/.claude/projects/*/memory), 하네스 작업 폴더(/tmp/claude-*, /private/tmp/claude-*).
+# 그 밖의 임시 파일은 저장소의 .tmp/에 둔다. 남겨야 하면 커밋한다.
+# 예:
+#   /Volumes/Ext/ptah-cache
+#   ~/Library/Caches/ptah

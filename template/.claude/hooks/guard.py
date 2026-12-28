@@ -14,6 +14,10 @@
     - 흔한 골든·스냅숏 갱신 플래그(``--update-golden``, ``--snapshot-update`` 등)
     - 사람의 확인을 대신하는 것(``--signoff``, ``git commit -s``, PR 승인)
     - 도구별 지침 파일 만들기(CLAUDE.md 등. 금지 지침 파일 훅과 같은 목록)
+    - 저장소 밖에 새 파일 만들기(Write, Bash의 ``>``, ``cp``, ``mv``, ``tee``,
+      ``mkdir``, ``touch``, ``mktemp``, ``git clone``, ``curl -o`` 등, aind#156).
+      임시 파일은 저장소의 ``.tmp/``에 둔다. 허용 목록(``ALLOW_DEFAULT``와
+      ``.claude/outside-allow.txt``)에 든 곳과 이미 있는 파일은 통과한다.
 
 종료 코드 2는 도구 실행을 막고 stderr를 에이전트에게 보여 준다. 표준 라이브러리만 쓴다.
 
@@ -28,6 +32,8 @@ import os
 import re
 import shlex
 import sys
+from dataclasses import dataclass, field
+from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
 
@@ -66,6 +72,141 @@ def forbidden_path(path: str) -> bool:
     if parts and parts[-1] in FORBIDDEN_NAMES:
         return True
     return any(parts[i : i + 2] == (".kiro", "steering") for i in range(len(parts)))
+
+
+# 저장소 밖이어도 새 파일을 만들 수 있는 곳(glob, ``~``는 홈). 프로젝트는
+# .claude/outside-allow.txt에 더한다(사람이 적는다).
+ALLOW_DEFAULT = (
+    # 장치(/dev/null 등)
+    "/dev/*",
+    # 에이전트의 메모리 폴더
+    "~/.claude/projects/*/memory",
+    # 하네스의 작업 폴더(scratchpad). macOS에서 /tmp는 /private/tmp다.
+    "/tmp/claude-*",
+    "/private/tmp/claude-*",
+)
+ALLOW_FILE = "outside-allow.txt"
+OUTSIDE_BLOCK = (
+    "저장소 밖에 새 파일을 만들 수 없습니다: {path}. 임시 파일은 저장소의 "
+    ".tmp/에 두고, 남겨야 하면 커밋합니다. 꼭 저장소 밖이어야 하면 사람이 "
+    ".claude/outside-allow.txt에 더합니다."
+)
+# 명령 앞에 붙어 뒤의 명령을 그대로 돌리는 것
+WRAPPERS = {"env", "sudo", "command", "nohup", "time", "exec", "xargs"}
+
+
+def project_root() -> Path:
+    """저장소 폴더. Claude Code가 주는 CLAUDE_PROJECT_DIR를 먼저 본다."""
+    project = os.environ.get("CLAUDE_PROJECT_DIR")
+    if project:
+        return Path(project)
+    return Path(__file__).resolve().parents[2]
+
+
+def allow_patterns(root: Path) -> list[str]:
+    """허용 목록: 기본값과 프로젝트의 .claude/outside-allow.txt. ``~``를 푼다."""
+    try:
+        lines = (root / ".claude" / ALLOW_FILE).read_text("utf-8").splitlines()
+    except OSError:
+        lines = []
+    extra = [
+        ln.strip() for ln in lines if ln.strip() and not ln.lstrip().startswith("#")
+    ]
+    return [os.path.expanduser(p) for p in (*ALLOW_DEFAULT, *extra)]
+
+
+@dataclass
+class Where:
+    """새 파일 검사의 기준: 저장소, 지금 폴더, 허용 목록."""
+
+    root: Path
+    cwd: str
+    allow: list[str] = field(default_factory=list)
+
+    def resolve(self, path: str) -> str | None:
+        """절대 경로. 변수나 명령 치환이 들어 있어 알 수 없으면 None."""
+        if not path or any(c in path for c in "$`*?"):
+            return None
+        return os.path.normpath(os.path.join(self.cwd, os.path.expanduser(path)))
+
+    def outside(self, path: str) -> str | None:
+        """새로 생길 파일이 저장소 밖이고 허용 목록에도 없으면 그 경로."""
+        full = self.resolve(path)
+        if full is None or os.path.lexists(full):
+            return None
+        roots = {str(self.root), os.path.realpath(self.root)}
+        for cand in {full, os.path.realpath(full)}:
+            if any(cand == r or cand.startswith(r.rstrip("/") + "/") for r in roots):
+                return None
+            for pat in self.allow:
+                if fnmatch(cand, pat) or fnmatch(cand, pat.rstrip("/") + "/*"):
+                    return None
+        return full
+
+
+def created_paths(tokens: list[str], where: Where) -> list[str]:
+    """한 토막이 새로 만들 수 있는 파일 경로들(알 수 있는 것만)."""
+    out = [tokens[i + 1] for i, t in enumerate(tokens[:-1]) if t in REDIRECTS]
+    j = 0
+    while j < len(tokens) and (
+        ASSIGNMENT.match(tokens[j]) or PurePosixPath(tokens[j]).name in WRAPPERS
+    ):
+        j += 1
+    if j >= len(tokens):
+        return out
+    name, args = PurePosixPath(tokens[j]).name, tokens[j + 1 :]
+    plain: list[str] = []
+    k = 0
+    while k < len(args):
+        if args[k] in REDIRECTS or args[k] in {"<", "<<", "<<<", ">&"}:
+            k += 2
+            continue
+        plain.append(args[k])
+        k += 1
+    files = [a for a in plain if not a.startswith("-")]
+    if name in {"touch", "tee", "mkdir"}:
+        out += files
+    elif name in {"cp", "mv", "ln", "install"} and len(files) >= 2:
+        dest = where.resolve(files[-1])
+        if dest and os.path.isdir(dest):
+            out += [os.path.join(dest, os.path.basename(f)) for f in files[:-1]]
+        else:
+            out.append(files[-1])
+    elif name == "git" and files[:1] == ["clone"] and len(files) >= 3:
+        out.append(files[-1])
+    elif name in {"curl", "wget"}:
+        flags = {"-o", "--output"} if name == "curl" else {"-O", "--output-document"}
+        out += [plain[i + 1] for i, a in enumerate(plain[:-1]) if a in flags]
+    elif name == "mktemp":
+        out.append(mktemp_path(plain))
+    return out
+
+
+def mktemp_path(args: list[str]) -> str:
+    """Mktemp가 만들 파일의 자리(이름은 아무것이나).
+
+    ``-p 폴더``나 ``--tmpdir=폴더``가 있으면 그 폴더, ``-t``나 ``--tmpdir``만 있거나
+    아무것도 없으면 TMPDIR(없으면 /tmp), 틀만 주면 그 자리(지금 폴더 기준)다.
+    """
+    folder: str | None = None
+    template = ""
+    i = 0
+    while i < len(args):
+        a = args[i]
+        if a == "-p" and i + 1 < len(args):
+            folder = args[i + 1]
+            i += 1
+        elif a.startswith("--tmpdir="):
+            folder = a.split("=", 1)[1]
+        elif a in {"-t", "--tmpdir"}:
+            folder = folder or ""
+        elif not a.startswith("-"):
+            template = a
+        i += 1
+    if folder is None and template:
+        return template
+    base = folder or os.environ.get("TMPDIR") or "/tmp"
+    return os.path.join(base, os.path.basename(template) or "mktemp.new")
 
 
 OPERATORS = {"&&", "||", ";", "|", "&", ";;", "|&"}
@@ -289,13 +430,15 @@ def matches_rule(tokens: list[str], rule: list[str]) -> bool:
     return False
 
 
-def check_bash(command: str, rules: list[list[str]] | None = None) -> str | None:
-    """명령 전체를 토막마다 본다."""
+def check_bash(
+    command: str, rules: list[list[str]] | None = None, where: Where | None = None
+) -> str | None:
+    """명령 전체를 토막마다 본다. where가 없으면 새 파일의 자리는 보지 않는다."""
     rules = human_only_rules() if rules is None else rules
     text, bodies = split_heredocs(command)
     for words, body in bodies:
         shell = any(PurePosixPath(w).name in SHELLS for w in words)
-        if shell and (reason := check_bash(body, rules)):
+        if shell and (reason := check_bash(body, rules, where)):
             return reason
     for seg in segments(tokenize(lines_as_commands(text))):
         for rule in rules:
@@ -303,6 +446,15 @@ def check_bash(command: str, rules: list[list[str]] | None = None) -> str | None
                 return f"`{' '.join(rule)}`는 사람만 칩니다(.claude/human-only.txt)."
         if reason := check_segment(seg):
             return reason
+        if where is None:
+            continue
+        # 앞 토막의 cd를 따라간다(cd /tmp && echo x > a).
+        if seg[0] == "cd" and len(seg) > 1 and (moved := where.resolve(seg[1])):
+            where.cwd = moved
+            continue
+        for path in created_paths(seg, where):
+            if bad := where.outside(path):
+                return OUTSIDE_BLOCK.format(path=bad)
     return None
 
 
@@ -310,13 +462,17 @@ def check(event: dict) -> str | None:
     """PreToolUse 입력 하나를 보고 막을 이유를 돌려준다."""
     tool = event.get("tool_name", "")
     data = event.get("tool_input") or {}
+    root = project_root()
+    where = Where(root, str(event.get("cwd") or root), allow_patterns(root))
     if tool == "Bash":
-        return check_bash(str(data.get("command", "")))
-    path = data.get("file_path") or data.get("notebook_path") or ""
-    if tool in {"Write", "Edit", "MultiEdit", "NotebookEdit"} and forbidden_path(
-        str(path)
-    ):
+        return check_bash(str(data.get("command", "")), where=where)
+    path = str(data.get("file_path") or data.get("notebook_path") or "")
+    writes = {"Write", "Edit", "MultiEdit", "NotebookEdit"}
+    if tool in writes and forbidden_path(path):
         return WRITE_BLOCK
+    # Edit류는 이미 있는 파일만 고친다. 새 파일은 Write로 생긴다.
+    if tool in {"Write", "NotebookEdit"} and (bad := where.outside(path)):
+        return OUTSIDE_BLOCK.format(path=bad)
     return None
 
 

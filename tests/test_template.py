@@ -9,7 +9,9 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
+import uuid
 from pathlib import Path
 
 import pytest
@@ -73,6 +75,7 @@ COMMON_FILES = {
     ".claude/settings.json",
     ".claude/hooks/guard.py",
     ".claude/human-only.txt",
+    ".claude/outside-allow.txt",
 }
 
 CODE_FILES = {
@@ -1701,9 +1704,113 @@ def test_claude_guard_allows_command(guarded: Path, command: str) -> None:
 def test_claude_guard_file_writes(
     guarded: Path, tool: str, field: str, file: str, blocked: bool
 ) -> None:
-    """도구별 지침 파일 쓰기만 막는다."""
-    result = run_claude_guard(guarded, {"tool_name": tool, "tool_input": {field: file}})
+    """도구별 지침 파일 쓰기만 막는다. 저장소는 /w/repo다(저장소 밖 검사는 따로)."""
+    event = {"tool_name": tool, "tool_input": {field: file}}
+    result = run_claude_guard(guarded, event, Path("/w/repo"))
     assert result.returncode == (2 if blocked else 0)
+    if blocked:
+        assert "지침 파일" in result.stderr
+
+
+NEW = f"guard-new-{uuid.uuid4().hex[:8]}"
+
+
+@pytest.mark.parametrize(
+    ("tool", "value"),
+    [
+        ("Write", f"~/{NEW}.txt"),
+        ("Write", f"/tmp/{NEW}.txt"),
+        ("Write", f"/Volumes/Ext/{NEW}.txt"),
+        ("Bash", f"echo x > /tmp/{NEW}.txt"),
+        ("Bash", f"echo x >> ~/{NEW}.log"),
+        ("Bash", f"cp README.md /tmp/{NEW}.md"),
+        ("Bash", "cp README.md /tmp/"),
+        ("Bash", f"mv README.md /Volumes/Ext/{NEW}"),
+        ("Bash", f"mkdir -p /tmp/{NEW}/a"),
+        ("Bash", f"python3 x.py | tee /tmp/{NEW}.out"),
+        ("Bash", f"touch ~/{NEW}"),
+        ("Bash", f"cd /tmp && touch {NEW}"),
+        ("Bash", f"git clone https://example.com/r.git /tmp/{NEW}"),
+        ("Bash", f"curl -sL -o /tmp/{NEW}.zip https://example.com/a.zip"),
+        ("Bash", "mktemp"),
+        ("Bash", f"cat > /tmp/{NEW}.sh <<'EOF'\necho hi\nEOF"),
+    ],
+)
+def test_guard_blocks_new_files_outside_repo(
+    guarded: Path, tool: str, value: str
+) -> None:
+    """저장소 밖(홈 폴더, /tmp, /Volumes)에 새 파일을 만드는 호출은 막는다(#156)."""
+    if tool == "Write":
+        event = {
+            "tool_name": "Write",
+            "tool_input": {"file_path": os.path.expanduser(value)},
+        }
+    else:
+        event = {"tool_name": "Bash", "tool_input": {"command": value}}
+    event["cwd"] = str(guarded)
+    result = run_claude_guard(guarded, event, guarded)
+    assert result.returncode == 2, f"막지 않음: {value}"
+    assert "저장소 밖에 새 파일을 만들 수 없습니다" in result.stderr
+    assert ".tmp/" in result.stderr
+
+
+def test_guard_allows_repo_tmp_allowlist_and_existing(
+    guarded: Path, tmp_path: Path
+) -> None:
+    """저장소 안, .tmp/, 허용 목록, 이미 있는 파일, 읽기는 통과한다(#156)."""
+    repo = tmp_path / "repo"
+    shutil.copytree(guarded, repo)
+    extra = tmp_path / "shared-cache"
+    (repo / ".claude/outside-allow.txt").write_text(f"# 시험용\n{extra}\n", "utf-8")
+    existing = tmp_path / "existing.txt"
+    existing.write_text("x", "utf-8")
+    memory = Path.home() / ".claude/projects/-w-repo/memory" / f"{NEW}.md"
+    allowed = [
+        ("Write", str(repo / "notes/new.md")),
+        ("Write", str(repo / ".tmp/scratch.py")),
+        ("Write", f"/private/tmp/claude-501/s/1/scratchpad/{NEW}.md"),
+        ("Write", f"/tmp/claude-501/s/1/scratchpad/{NEW}.md"),
+        ("Write", str(memory)),
+        ("Write", str(extra / "a.json")),
+        ("Write", str(existing)),
+        ("Edit", f"/tmp/{NEW}.txt"),
+        ("Bash", f"echo x > .tmp/{NEW}.txt"),
+        ("Bash", "mkdir -p .tmp/a && cp README.md .tmp/a/"),
+        ("Bash", f"echo x > {existing}"),
+        ("Bash", "pytest -q > /dev/null 2>&1"),
+        ("Bash", "cat /etc/hosts"),
+        ("Bash", "cp /etc/hosts .tmp/hosts"),
+        ("Bash", f"mkdir -p {extra}/b"),
+        ("Bash", "mktemp -p .tmp"),
+        ("Bash", 'echo x > "$OUT"'),
+        ("Bash", "cd .tmp && touch a.txt"),
+        ("Bash", f"python3 - <<'EOF'\nopen('/tmp/{NEW}', 'w')\nEOF"),
+    ]
+    for tool, value in allowed:
+        field = "command" if tool == "Bash" else "file_path"
+        event = {"tool_name": tool, "tool_input": {field: value}, "cwd": str(repo)}
+        result = run_claude_guard(repo, event, repo)
+        assert result.returncode == 0, f"{value}: {result.stderr}"
+
+
+def test_outside_allow_list_ships_and_survives_update(tmp_path: Path) -> None:
+    """허용 목록 파일은 주석뿐인 기본값으로 생기고, 갱신이 덮지 않는다."""
+    path = render(tmp_path / "repo", {"kind": "code"})
+    listing = path / ".claude/outside-allow.txt"
+    lines = listing.read_text("utf-8").splitlines()
+    assert lines and all(not ln.strip() or ln.lstrip().startswith("#") for ln in lines)
+    listing.write_text("/Volumes/Ext/cache\n", "utf-8")
+    data = {"project_name": "sample", "description": "시험용 저장소", "kind": "code"}
+    run_copy(
+        str(ROOT),
+        path,
+        data=data,
+        defaults=True,
+        vcs_ref="HEAD",
+        quiet=True,
+        overwrite=True,
+    )
+    assert listing.read_text("utf-8") == "/Volumes/Ext/cache\n"
 
 
 def test_claude_settings_wire_the_guard(repo: tuple[Path, dict]) -> None:
