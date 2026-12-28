@@ -244,4 +244,7 @@ def test_missing_answers_file_never_blocks(up, world, capsys):
 def test_sync_calls_it_before_the_last_loop():
     text = (ROOT / "template/justfile.jinja").read_text(encoding="utf-8")
     sync = text[text.index("\nsync:") :]
-    assert sync.index("python3 scripts/upstream.py") < sync.index("for b in $(git")
+    assert sync.index("python3 scripts/sync.py") < sync.index("for b in $(git")
+    script = (ROOT / "template/scripts/sync.py").read_text(encoding="utf-8")
+    body = script.split("def main()")[1]
+    assert body.index('"upstream.py"') < body.index("gone_branches()")
