@@ -69,6 +69,12 @@ node_dir:
   default: "."
   when: "{{ 'node' in languages }}"
 
+judge:
+  type: bool
+  help: LLM 판정 틀(ADR-0019). 판정 설계 묶음과 러너(scripts/judge.py, just judge)를 둔다
+  default: false
+  when: "{{ kind == 'code' or kind == 'knowledge' }}"
+
 license:
   type: str
   help: 라이선스

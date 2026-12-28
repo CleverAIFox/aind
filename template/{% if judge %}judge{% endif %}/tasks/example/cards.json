@@ -1,0 +1,51 @@
+[
+  {
+    "id": "same-source",
+    "when": [
+      {
+        "field": "ref_a",
+        "present": true
+      },
+      {
+        "field": "ref_b",
+        "present": true
+      }
+    ],
+    "question": "두 노트가 같은 자료의 같은 곳을 정의 근거로 드는가?",
+    "owner": "rule",
+    "rule": {
+      "same": [
+        "ref_a",
+        "ref_b"
+      ],
+      "if_same": "같다",
+      "if_different": null
+    }
+  },
+  {
+    "id": "same-concept",
+    "when": [
+      {
+        "field": "def_a",
+        "present": true
+      },
+      {
+        "field": "def_b",
+        "present": true
+      }
+    ],
+    "question": "두 정의가 같은 개념을 가리키는가? 근거 원문에서 글자 그대로 인용한다.",
+    "owner": "judge"
+  },
+  {
+    "id": "license",
+    "when": [
+      {
+        "field": "kind",
+        "equals": "법령"
+      }
+    ],
+    "question": "법령 개념이면 사람이 본다.",
+    "owner": "human"
+  }
+]

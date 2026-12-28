@@ -1,0 +1,7 @@
+{
+  "note": "통과 기준과 최종 문제의 지문은 시험을 돌리기 전에 정하고, 결과를 본 뒤 바꾸지 않는다(ADR-0019 9번).",
+  "pass": {
+    "min_accuracy": 0.75
+  },
+  "final_sha256": "a3c13aafb01111b7a2e2fcc1426ea7325ee14b46248eae1ac49f7bec7f543f24"
+}

@@ -1,0 +1,13 @@
+{
+  "task": "example",
+  "unit": "개념 노트 두 개의 짝",
+  "codebook": "v1",
+  "labels": [
+    "같다",
+    "다르다",
+    "보류"
+  ],
+  "generation_family": "anthropic",
+  "max_calls": 50,
+  "conclusion": "규칙 카드가 정하면 그 답, 아니면 판정자 카드의 답, 둘 다 없으면 보류(사람에게)"
+}
