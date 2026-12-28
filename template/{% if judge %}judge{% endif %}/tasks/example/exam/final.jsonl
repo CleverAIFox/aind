@@ -1,0 +1,4 @@
+{"id": "f1", "fields": {"def_a": "모델이 답의 근거로 든 원문 구절", "def_b": "모델이 답의 근거로 든 원문 구절 인용"}, "evidence": [{"source": "a", "text": "모델이 답의 근거로 든 원문 구절"}, {"source": "b", "text": "모델이 답의 근거로 든 원문 구절 인용"}], "answer": "같다"}
+{"id": "f2", "fields": {"def_a": "그래프의 마디 사이를 잇는 선", "def_b": "법원이 내린 최종 판단"}, "evidence": [{"source": "a", "text": "그래프의 마디 사이를 잇는 선"}, {"source": "b", "text": "법원이 내린 최종 판단"}], "answer": "다르다"}
+{"id": "f3", "fields": {"def_a": "같은 입력이면 같은 출력을 내는 성질", "def_b": "같은 입력이면 늘 같은 출력을 내는 성질", "ref_a": "det#1", "ref_b": "det#1"}, "evidence": [{"source": "a", "text": "같은 입력이면 같은 출력을 내는 성질"}, {"source": "b", "text": "같은 입력이면 늘 같은 출력을 내는 성질"}], "answer": "같다"}
+{"id": "f4", "fields": {"def_a": "키체인에 둔 비밀값", "def_b": "비가 많이 오는 계절"}, "evidence": [{"source": "a", "text": "키체인에 둔 비밀값"}, {"source": "b", "text": "비가 많이 오는 계절"}], "answer": "다르다"}

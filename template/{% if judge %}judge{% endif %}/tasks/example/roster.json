@@ -1,0 +1,19 @@
+{
+  "judges": [
+    {
+      "id": "fake-1",
+      "family": "fake",
+      "model": "fake_judge.py",
+      "version": "1",
+      "decoding": {
+        "temperature": 0
+      },
+      "prompt_version": "v1",
+      "command": [
+        "python3",
+        "judge/tasks/example/fake_judge.py"
+      ],
+      "exam": "exam/result-fake-1.json"
+    }
+  ]
+}

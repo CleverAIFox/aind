@@ -1,0 +1,377 @@
+#!/usr/bin/env python3
+"""LLM 판정 틀(aind ADR-0018, ADR-0019)의 가장 작은 판. ``just judge``가 부른다.
+
+과제마다 ``judge/tasks/<과제>/``에 판정 설계 묶음을 둔다.
+
+- ``task.json``: 판정 단위, 코드북 판, 라벨, 생성 모델 계열, 실행 한 번의 호출 상한
+- ``cards.json``: 검사 카드. 발동 조건, 질문, 담당(rule, judge, human)
+- ``roster.json``: 판정단 명부. 판정자는 하나로 시작한다(ADR-0019 6번)
+- ``prompt.txt``: 판정자 지시서
+- ``exam/``: 판정자 시험. ``practice.jsonl``(고치며 여러 번), ``final.jsonl``(잠금),
+  ``exam.json``(최종 문제의 지문과 미리 정한 통과 기준)
+
+판정자는 함수다: 명령 하나가 표준 입력으로 JSON 하나를 받아 JSON 하나를 낸다.
+도구와 상태가 없다. 출력은 ``label``, ``citations``(``source``, ``quote``),
+``confidence``를 갖는다.
+
+명령:
+    python3 scripts/judge.py check <과제>                  묶음에 빠진 것이 있으면 1
+    python3 scripts/judge.py exam <과제> practice|final    판정자 시험
+    python3 scripts/judge.py run <과제> <입력.jsonl>        판정(시험에 통과한 판정자만)
+
+표준 라이브러리만 쓴다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import subprocess
+import sys
+import uuid
+from collections import Counter
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+ROOT = Path("judge/tasks")
+ABSTAIN = "보류"
+TASK_KEYS = ("task", "unit", "codebook", "labels", "generation_family", "max_calls")
+JUDGE_KEYS = ("id", "family", "model", "version", "decoding", "prompt_version")
+JUDGE_KEYS += ("command", "exam")
+CARD_KEYS = ("id", "when", "question", "owner")
+OWNERS = ("rule", "judge", "human")
+
+
+class Refused(Exception):
+    """묶음이 모자라거나 판정자가 시험에 통과하지 않았다. 메시지가 까닭이다."""
+
+
+def load_json(path: Path) -> Any:
+    """JSON 파일 하나. 없거나 깨졌으면 Refused."""
+    try:
+        return json.loads(path.read_text("utf-8"))
+    except FileNotFoundError:
+        raise Refused(f"{path}가 없다") from None
+    except json.JSONDecodeError as e:
+        raise Refused(f"{path}를 읽지 못했다({e})") from None
+
+
+def load_items(path: Path) -> list[dict]:
+    """JSONL 한 줄에 사례 하나(id, fields, evidence의 source와 text)."""
+    if not path.exists():
+        raise Refused(f"{path}가 없다")
+    lines = path.read_text("utf-8").splitlines()
+    return [json.loads(line) for line in lines if line.strip()]
+
+
+def sha256(data: bytes) -> str:
+    """내용 지문."""
+    return hashlib.sha256(data).hexdigest()
+
+
+class Task:
+    """판정 설계 묶음 하나."""
+
+    def __init__(self, name: str) -> None:
+        self.dir = ROOT / name
+        self.spec = load_json(self.dir / "task.json")
+        self.cards = load_json(self.dir / "cards.json")
+        roster = load_json(self.dir / "roster.json")
+        self.judges = roster.get("judges", []) if isinstance(roster, dict) else []
+        self.problems = self._check()
+        if self.problems:
+            raise Refused("; ".join(self.problems))
+        self.judge = self.judges[0]
+        self.prompt = (self.dir / "prompt.txt").read_text("utf-8")
+
+    def _check(self) -> list[str]:
+        """필수 파일과 칸."""
+        out = []
+        if not isinstance(self.spec, dict):
+            return ["task.json은 객체여야 한다"]
+        out += [f"task.json에 {k}가 없다" for k in TASK_KEYS if k not in self.spec]
+        if ABSTAIN not in self.spec.get("labels", []):
+            out.append(f"labels에 {ABSTAIN}가 없다(모르면 빠질 길)")
+        if not isinstance(self.cards, list) or not self.cards:
+            out.append("cards.json에 카드가 없다")
+        else:
+            for c in self.cards:
+                out += [
+                    f"카드 {c.get('id')}에 {k}가 없다" for k in CARD_KEYS if k not in c
+                ]
+                if c.get("owner") not in OWNERS:
+                    out.append(
+                        f"카드 {c.get('id')}의 담당이 {'/'.join(OWNERS)}가 아니다"
+                    )
+                if c.get("owner") == "rule" and "rule" not in c:
+                    out.append(f"규칙 카드 {c.get('id')}에 rule이 없다")
+        if len(self.judges) != 1:
+            out.append(
+                "판정자는 하나로 시작한다(ADR-0019 6번). roster.json의 judges를 하나로"
+            )
+        for j in self.judges:
+            out += [
+                f"판정자 {j.get('id')}에 {k}가 없다" for k in JUDGE_KEYS if k not in j
+            ]
+            if j.get("family") == self.spec.get("generation_family"):
+                out.append(
+                    f"판정자 {j.get('id')}가 생성 모델과 같은 계열이다(ADR-0018 9번)"
+                )
+        if not (self.dir / "prompt.txt").exists():
+            out.append("prompt.txt가 없다")
+        exam = self.dir / "exam"
+        for f in ("exam.json", "practice.jsonl", "final.jsonl"):
+            if not (exam / f).exists():
+                out.append(f"exam/{f}가 없다")
+        return out
+
+    def versions(self) -> dict:
+        """시험 결과와 명부가 맞아야 하는 판."""
+        j = self.judge
+        return {
+            "judge": j["id"],
+            "model": j["model"],
+            "version": j["version"],
+            "prompt_version": j["prompt_version"],
+            "codebook": self.spec["codebook"],
+        }
+
+
+def fired(card: dict, item: dict) -> str | None:
+    """카드가 발동하면 None, 아니면 맞지 않은 조건(불발 이유)."""
+    fields = item.get("fields", {})
+    for cond in card["when"]:
+        value = fields.get(cond["field"])
+        if "equals" in cond and value != cond["equals"]:
+            return f"{cond['field']}가 {cond['equals']!r}가 아니다"
+        if cond.get("present") and value in (None, ""):
+            return f"{cond['field']}가 없다"
+    return None
+
+
+def apply_rule(rule: dict, item: dict) -> str | None:
+    """규칙 하나: 두 칸이 같으면 if_same, 다르면 if_different. None이면 못 정한다."""
+    f = item.get("fields", {})
+    a, b = (f.get(k) for k in rule["same"])
+    return rule.get("if_same") if a == b else rule.get("if_different")
+
+
+def citations_ok(output: dict, item: dict) -> bool:
+    """인용이 하나 이상이고 모두 근거 원문에 글자 그대로 있다(ALCE)."""
+    texts = {e["source"]: e["text"] for e in item.get("evidence", [])}
+    cites = output.get("citations") or []
+    return bool(cites) and all(
+        c.get("quote", "") in texts.get(c.get("source"), "\0") for c in cites
+    )
+
+
+class Runner:
+    """카드를 돌리고 판정자를 부르고 결론을 낸다. 같은 입력은 다시 부르지 않는다."""
+
+    def __init__(self, task: Task, use_judge: bool = True) -> None:
+        self.task = task
+        self.use_judge = use_judge
+        self.calls = 0
+        self.cache = task.dir / "cache"
+
+    def ask(self, card: dict, item: dict) -> tuple[dict | None, str]:
+        """판정자를 부른다. (출력, 까닭). 출력이 쓸 수 없으면 None."""
+        t, j = self.task, self.task.judge
+        query = {
+            "question": card["question"],
+            "labels": t.spec["labels"],
+            "prompt": t.prompt,
+            "fields": item.get("fields", {}),
+            "evidence": item.get("evidence", []),
+        }
+        body = json.dumps({"versions": t.versions(), "query": query}, sort_keys=True)
+        key = sha256(body.encode())
+        cached = self.cache / f"{key}.json"
+        if cached.exists():
+            return json.loads(cached.read_text("utf-8")), "캐시"
+        if self.calls >= int(t.spec["max_calls"]):
+            return None, "비용 상한"
+        self.calls += 1
+        p = subprocess.run(
+            j["command"],
+            input=json.dumps(query),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        try:
+            out = json.loads(p.stdout) if p.returncode == 0 else None
+        except json.JSONDecodeError:
+            out = None
+        if not isinstance(out, dict) or out.get("label") not in t.spec["labels"]:
+            return None, "출력 형식이 맞지 않음"
+        self.cache.mkdir(parents=True, exist_ok=True)
+        cached.write_text(json.dumps(out, ensure_ascii=False), "utf-8")
+        return out, "호출"
+
+    def decide(self, item: dict) -> dict:
+        """사례 하나의 카드 결과와 결론. 규칙이 정하면 규칙, 아니면 판정자."""
+        results = []
+        for card in self.task.cards:
+            why = fired(card, item)
+            if why:
+                results.append({"card": card["id"], "fired": False, "why": why})
+                continue
+            r = {"card": card["id"], "fired": True, "owner": card["owner"]}
+            if card["owner"] == "rule":
+                r["label"] = apply_rule(card["rule"], item)
+            elif card["owner"] == "human":
+                r["label"], r["why"] = None, "사람 몫"
+            elif not self.use_judge:
+                r["label"], r["why"] = None, "규칙만(비교 대상)"
+            else:
+                out, how = self.ask(card, item)
+                r["how"] = how
+                if out is None:
+                    r["label"], r["why"] = None, how
+                elif not citations_ok(out, item):
+                    r["label"], r["why"] = None, "인용이 근거 원문에 없음"
+                else:
+                    r["label"], r["output"] = out["label"], out
+            results.append(r)
+        decided = [r for r in results if r.get("label") not in (None, ABSTAIN)]
+        by_rule = [r for r in decided if r["owner"] == "rule"]
+        pick = (by_rule or decided or [None])[0]
+        label = pick["label"] if pick else ABSTAIN
+        return {"id": item.get("id"), "conclusion": label, "cards": results}
+
+
+def exam(name: str, which: str) -> int:
+    """판정자 시험. 최종 문제는 지문이 잠긴 것과 같아야 하고 한 번만 쓴다."""
+    task = Task(name)
+    spec = load_json(task.dir / "exam/exam.json")
+    path = task.dir / f"exam/{which}.jsonl"
+    items = load_items(path)
+    result_path = task.dir / f"exam/result-{task.judge['id']}.json"
+    if which == "final":
+        if sha256(path.read_bytes()) != spec.get("final_sha256"):
+            raise Refused(
+                "final.jsonl의 지문이 exam.json의 final_sha256과 다르다(잠근 뒤 바뀜)"
+            )
+        if result_path.exists():
+            raise Refused(f"최종 문제는 한 번만 쓴다. 이미 {result_path}가 있다")
+    criteria = spec["pass"]
+    answers = [i["answer"] for i in items]
+    got = [Runner(task).decide(i)["conclusion"] for i in items]
+    rules = [Runner(task, use_judge=False).decide(i)["conclusion"] for i in items]
+    common = Counter(answers).most_common(1)[0][0]
+
+    def acc(xs: list[str]) -> float:
+        return sum(x == a for x, a in zip(xs, answers, strict=True)) / len(answers)
+
+    score = {"judge": acc(got), "always_same": acc([common] * len(items))}
+    score["rules_only"] = acc(rules)
+    passed = (
+        score["judge"] >= criteria["min_accuracy"]
+        and score["judge"] > score["always_same"]
+        and score["judge"] > score["rules_only"]
+    )
+    print(f"{name} {which}: 정답률 {score['judge']:.3f}")
+    print(
+        f"  비교: 늘 같은 답 {score['always_same']:.3f}, "
+        f"규칙만 {score['rules_only']:.3f}"
+    )
+    print(
+        f"  기준: {criteria['min_accuracy']} 이상이고 두 비교 대상보다 높다 → "
+        + ("통과" if passed else "떨어짐")
+    )
+    if which == "final":
+        record = {
+            **task.versions(),
+            "set": "final",
+            "final_sha256": spec["final_sha256"],
+        }
+        record |= {
+            "criteria": criteria,
+            "score": score,
+            "pass": passed,
+            "n": len(items),
+        }
+        record["at"] = datetime.now(UTC).isoformat(timespec="seconds")
+        result_path.write_text(
+            json.dumps(record, ensure_ascii=False, indent=2) + "\n", "utf-8"
+        )
+        print(f"  결과: {result_path}")
+    return 0 if passed else 1
+
+
+def gate(task: Task) -> None:
+    """명부의 판정자가 지금 판으로 최종 시험에 통과했는지. 아니면 Refused."""
+    path = task.dir / task.judge["exam"]
+    if not path.exists():
+        raise Refused(
+            f"판정자 {task.judge['id']}의 시험 결과가 없다({path}). 먼저 시험을 본다"
+        )
+    result = load_json(path)
+    if (
+        not isinstance(result, dict)
+        or result.get("set") != "final"
+        or not result.get("pass")
+    ):
+        raise Refused(
+            f"판정자 {task.judge['id']}는 최종 시험에 통과하지 않았다({path})"
+        )
+    diff = [k for k, v in task.versions().items() if result.get(k) != v]
+    if diff:
+        raise Refused(f"판이 바뀌어 다시 시험 본다: {', '.join(diff)}")
+
+
+def run(name: str, inputs: Path) -> int:
+    """판정하고 기록을 남긴다(PROV-O: 결과는 개체, 실행은 활동, 판정자는 행위자)."""
+    task = Task(name)
+    gate(task)
+    items = load_items(inputs)
+    runner = Runner(task)
+    run_id = uuid.uuid4().hex[:12]
+    started = datetime.now(UTC).isoformat(timespec="seconds")
+    out_dir = task.dir / "records"
+    out_dir.mkdir(exist_ok=True)
+    path = out_dir / f"{started[:10]}-{run_id}.jsonl"
+    with path.open("w", encoding="utf-8") as f:
+        for item in items:
+            d = runner.decide(item)
+            d["prov"] = {
+                "activity": {"id": run_id, "started": started},
+                "agent": task.versions(),
+                "used": sha256(json.dumps(item, sort_keys=True).encode()),
+            }
+            f.write(json.dumps(d, ensure_ascii=False) + "\n")
+            print(f"{d['id']}\t{d['conclusion']}")
+    print(f"기록: {path} (판정자 호출 {runner.calls}번)")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    """명령줄 입구. 묶음이 모자라거나 문이 닫히면 1."""
+    p = argparse.ArgumentParser(description="LLM 판정 틀(ADR-0019)")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("check").add_argument("task")
+    e = sub.add_parser("exam")
+    e.add_argument("task")
+    e.add_argument("set", choices=["practice", "final"])
+    r = sub.add_parser("run")
+    r.add_argument("task")
+    r.add_argument("inputs", type=Path)
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "check":
+            Task(a.task)
+            print(f"{a.task}: 묶음 확인")
+            return 0
+        if a.cmd == "exam":
+            return exam(a.task, a.set)
+        return run(a.task, a.inputs)
+    except Refused as e:
+        print(f"판정 멈춤: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

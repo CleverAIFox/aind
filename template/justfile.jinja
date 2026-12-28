@@ -57,6 +57,13 @@ check-node:
 note type title:
     uv run --no-project --with pyyaml==6.0.5 python scripts/new_note.py "$1" "$2"
 {%- endif %}
+{%- if judge %}
+
+# 판정 틀(judge/README.md): just judge check|exam|run <과제> ...
+[group('매일')]
+judge *args:
+    python3 scripts/judge.py "$@"
+{%- endif %}
 
 # 예: just ship "docs: 원칙 7개 초안" "CleverAIFox/vault#38". 본문을 더 쓰려면 SHIP_BODY_FILE=<파일>.
 # 변경을 브랜치로 커밋하고 PR을 열어 자동 병합을 켠 뒤 필수 검사와 병합을 기다려 just sync(근거는 두 번째 인자나 물음으로)
