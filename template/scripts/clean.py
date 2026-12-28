@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """``just clean``: git이 무시하는 파일을 규칙대로 지운다.
 
-- ``.tmp/``는 일회용이라 묻지 않고 지운다(ADR: 폴더 두 종류).
+- ``.tmp/``는 일회용이라 묻지 않고 지운다(ADR: 폴더 두 종류). 다만 추적하는 파일이나
+  열린 이슈 본문이 가리키는 ``.tmp/`` 경로는 지우지 않고 알린다(#119). 이슈를 읽지
+  못하면(``gh`` 없음, 인증·네트워크 실패) ``.tmp/``는 하나도 지우지 않는다.
 - 그 밖의 무시된 파일은 "지울 것"과 "둘 것" 두 목록으로 가른다. 기본 목록은
   이 파일에, 프로젝트가 더한 목록은 ``.clean-rules``(프로젝트 소유)에 있다.
   둘 다에 맞으면 둔다.
@@ -16,7 +18,10 @@
 
 from __future__ import annotations
 
+import contextlib
+import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -25,6 +30,11 @@ from fnmatch import fnmatch
 from pathlib import Path, PurePosixPath
 
 RULES_FILE = ".clean-rules"
+GH_TIMEOUT = 30
+# 백틱 안의 경로(띄어쓰기 포함)와 맨 경로. 맨 경로는 공백·따옴표·괄호에서 끝난다.
+QUOTED_REF = re.compile(r"`(\.tmp/[^`\n]+)`")
+BARE_REF = re.compile(r"(?<![\w.])\.tmp/[^\s`'\"()<>\[\]]+")
+HANGUL_TAIL = re.compile(r"(?<=/)[\uac00-\ud7a3]+$")
 TMP_DIR = ".tmp/"
 DELETE_HEADER = "[지울 것]"
 KEEP_HEADER = "[둘 것]"
@@ -125,6 +135,118 @@ def add_rule(path: Path, header: str, pattern: str) -> None:
     path.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
+def refs_in(text: str) -> list[str]:
+    """글에 적힌 ``.tmp/`` 경로들. 끝의 문장 부호와 폴더 뒤 조사(예: ``/는``)는 뗀다."""
+    found = QUOTED_REF.findall(text) + BARE_REF.findall(text)
+    out = []
+    for r in found:
+        r = HANGUL_TAIL.sub("", r.rstrip(".,;:!?"))
+        if len(r) > len(TMP_DIR):
+            out.append(r)
+    return out
+
+
+class Unreadable(Exception):
+    """열린 이슈를 읽지 못했다. 메시지가 이유다."""
+
+
+def tracked_refs() -> dict[str, str]:
+    """추적하는 파일이 가리키는 ``.tmp/`` 경로 → 가리킨 파일."""
+    out = subprocess.run(
+        ["git", "grep", "-I", "-F", "-z", "-e", TMP_DIR],
+        capture_output=True,
+        text=True,
+    ).stdout
+    refs: dict[str, str] = {}
+    for rec in out.split("\n"):
+        parts = rec.split("\0", 1)
+        if len(parts) != 2:
+            continue
+        for r in refs_in(parts[1]):
+            refs.setdefault(r, parts[0])
+    return refs
+
+
+def issue_refs() -> dict[str, str]:
+    """열린 이슈 본문이 가리키는 ``.tmp/`` 경로 → 이슈 번호. 못 읽으면 Unreadable."""
+    try:
+        p = subprocess.run(
+            [
+                "gh",
+                "issue",
+                "list",
+                "--state",
+                "open",
+                "--limit",
+                "1000",
+                "--json",
+                "number,body",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=GH_TIMEOUT,
+        )
+    except FileNotFoundError:
+        raise Unreadable("gh가 없다") from None
+    except subprocess.TimeoutExpired:
+        raise Unreadable(f"gh가 {GH_TIMEOUT}초 안에 답하지 않았다") from None
+    if p.returncode != 0:
+        raise Unreadable(
+            p.stderr.strip().splitlines()[-1] if p.stderr.strip() else "gh 실패"
+        )
+    try:
+        issues = json.loads(p.stdout)
+    except json.JSONDecodeError:
+        raise Unreadable("gh 답을 읽지 못했다") from None
+    refs: dict[str, str] = {}
+    for i in issues:
+        for r in refs_in(i.get("body") or ""):
+            refs.setdefault(r, f"이슈 #{i['number']}")
+    return refs
+
+
+def files_under(entry: str) -> list[str]:
+    """항목 아래의 파일(폴더면 안의 모든 파일, 링크는 파일로 본다)."""
+    root = Path(entry.rstrip("/"))
+    if root.is_symlink() or not root.is_dir():
+        return [root.as_posix()] if root.exists() or root.is_symlink() else []
+    out = []
+    for d, dirs, files in os.walk(root):
+        for name in files + [x for x in dirs if (Path(d) / x).is_symlink()]:
+            out.append((Path(d) / name).as_posix())
+    return sorted(out)
+
+
+def split_tmp(
+    entries: list[str], refs: dict[str, str]
+) -> tuple[list[str], dict[str, str]]:
+    """``.tmp/`` 항목을 (지울 파일, 남길 파일 → 까닭)으로 가른다.
+
+    가리키는 경로가 파일 경로의 앞부분이면 남긴다. 폴더를 가리키면 그 안이 다 남는다.
+    """
+    delete: list[str] = []
+    keep: dict[str, str] = {}
+    for e in entries:
+        for f in files_under(e):
+            why = next((src for r, src in refs.items() if f.startswith(r)), None)
+            if why:
+                keep[f] = why
+            else:
+                delete.append(f)
+    return delete, keep
+
+
+def prune_empty(entries: list[str]) -> None:
+    """``.tmp/`` 항목 안의 빈 폴더를 지운다. 남긴 파일이 든 폴더는 남는다."""
+    for e in entries:
+        root = Path(e.rstrip("/"))
+        if not root.is_dir() or root.is_symlink():
+            continue
+        for d, _dirs, _files in sorted(os.walk(root), key=lambda t: -len(t[0])):
+            with contextlib.suppress(OSError):
+                Path(d).rmdir()
+
+
 def remove(entry: str) -> None:
     """항목 하나를 지운다. 폴더면 통째로."""
     target = Path(entry.rstrip("/"))
@@ -178,15 +300,37 @@ def run(ask: Callable[[str], str] | None, dry_run: bool = False) -> int:
     to_delete, undecided = classify(
         ignored_entries(), DEFAULT_DELETE + extra_delete, DEFAULT_KEEP + extra_keep
     )
+    tmp = [e for e in to_delete if e.startswith(TMP_DIR)]
+    to_delete = [e for e in to_delete if not e.startswith(TMP_DIR)]
+    tmp_delete: list[str] = []
+    tmp_keep: dict[str, str] = {}
+    if tmp:
+        try:
+            refs = {**tracked_refs(), **issue_refs()}
+        except Unreadable as e:
+            print(f"{TMP_DIR}: 지우지 않음. 열린 이슈를 읽지 못했다({e}).")
+            tmp = []
+        else:
+            tmp_delete, tmp_keep = split_tmp(tmp, refs)
+            if not tmp_keep:
+                tmp_delete = tmp  # 남길 것이 없으면 지금처럼 폴더째 지운다.
     if dry_run:
-        for e in to_delete:
+        for e in to_delete + tmp_delete:
             print(f"지울 것: {e}")
+        for f, why in tmp_keep.items():
+            print(f"남길 것(가리키는 곳 있음): {f} ← {why}")
         for e in undecided:
             print(f"미정: {e}")
         return 0
-    for e in to_delete:
+    for e in to_delete + tmp_delete:
         remove(e)
         print(f"지움: {e}")
+    if tmp_keep:
+        prune_empty(tmp)
+        print(f"남김({TMP_DIR}이지만 가리키는 곳이 있어 지우지 않음):")
+        for f, why in tmp_keep.items():
+            print(f"  {f} ← {why}")
+        print("  다 쓴 뒤 가리키는 곳을 고치거나 이슈를 닫으면 다음 clean이 지운다.")
     if not undecided:
         return 0
     print("미정(규칙에 없어 지우지 않음):")

@@ -150,7 +150,7 @@ milestone version desc="":
 inbox:
     python3 scripts/inbox.py
 
-# git이 무시하는 파일 정리: .tmp/는 묻지 않고 지우고, 규칙(.clean-rules)에 없는 것은 묻는다
+# git이 무시하는 파일 정리: .tmp/는 묻지 않고 지우고(추적 파일이나 열린 이슈가 가리키는 것은 남긴다), 규칙(.clean-rules)에 없는 것은 묻는다
 # 먼저 보기만: just clean --dry-run
 clean *args:
     python3 scripts/clean.py "$@"
