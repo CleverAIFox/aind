@@ -51,6 +51,18 @@ status:
 release-check:
     python3 scripts/release_check.py
 
+# 일주일에 한 번. 보기만 하고, --post일 때만 aind에 「[제안]」 이슈를 최대 3개 올린다. 승인 없이는 아무것도 바꾸지 않는다
+# 개선 제안함(aind#115): 세 번 넘게 되풀이된 실수(다시 열린 이슈, 실패한 검사 단계, 같은 곳 fix)와 안 쓰는 것
+[group('가끔')]
+proposals *args:
+    python3 scripts/proposals.py "$@"
+
+# 기준은 60일. 이 기기의 Claude Code 대화 기록과 저장소들의 justfile을 읽기만 한다
+# 안 쓰는 것 목록(aind#115): 쓴 기록 없는 버튼, 걸린 적 없는 pre-commit 훅, 시험 기록 없는 스킬. 안전장치는 넣지 않는다
+[group('가끔')]
+unused *args:
+    python3 scripts/unused.py "$@"
+
 # 이슈를 손으로 닫고 실제 상태를 읽는다(template/scripts/closes.py). 하위 저장소의 just close와 같다.
 [group('가끔')]
 close number note="":
