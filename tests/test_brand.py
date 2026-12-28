@@ -87,11 +87,28 @@ def test_icons_exist_for_every_glyph(build: types.ModuleType) -> None:
     assert {p.name for p in (BRAND / "icon").iterdir()} == want
 
 
-def test_no_text_below_15px() -> None:
-    """어두운 화면에서도 15px보다 작은 글씨가 없다(크기 토큰은 화면 모드와 무관)."""
+def test_no_text_below_12px() -> None:
+    """12px보다 작은 글씨가 없고 본문은 14px다(시안, 사용자 승인 2026-12-28, #157)."""
     sizes = json.loads((BRAND / "tokens.json").read_text("utf-8"))["size"]
-    small = {k: v for k, v in sizes.items() if float(v.removesuffix("px")) < 15}
+    small = {k: v for k, v in sizes.items() if float(v.removesuffix("px")) < 12}
     assert small == {}
+    assert sizes["body"] == "14px"
+
+
+def test_fox_theme_is_generated(build: types.ModuleType) -> None:
+    """템플릿의 fox-theme.css는 tokens.json에서 다시 만든 것과 같다."""
+    assert build.fox_theme() == build.FOX_THEME.read_text("utf-8")
+    assert "pretendard/dist/web/variable/pretendardvariable.css" in build.fox_theme()
+    assert "http" not in build.fox_theme().split("*/", 1)[1]
+
+
+def test_fox_theme_contrast(build: types.ModuleType) -> None:
+    """여우 테마의 글자 대비가 밝은 테마와 어두운 테마 모두 4.5:1 이상이다(#157)."""
+    tool = build.contrast_tool()
+    theme = {":root": build.TOK["theme"]["light"], ".dark": build.TOK["theme"]["dark"]}
+    rows = tool.measure(theme)
+    assert len(rows) == 2 * len(tool.PAIRS)
+    assert [r for r in rows if r[2] < 4.5] == []
 
 
 def test_regeneration_is_fast(build: types.ModuleType) -> None:
@@ -123,7 +140,8 @@ def test_brand_readme_rules() -> None:
     assert "© 2026 CleverAIFox" in readme
     assert "®" not in readme
     assert "OS 설정을 따른다" in readme
-    assert "15px" in readme
+    assert "본문 14px, 작은 글씨 12~13px" in readme
+    assert "사용자 승인" in readme
 
 
 PROJECT_OVERRIDES = ("main", "main-strong", "on-main")

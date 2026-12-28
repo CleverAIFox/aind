@@ -94,7 +94,19 @@ repos:
 {%- endif %}
         files: ^{% if node_dir != '.' %}{{ node_dir }}/{% endif %}.*\.(jsx?|tsx?|c(js|ts)|m(js|ts)|jsonc?|css)$
 {%- if node_dir == '.' %}
-        # 템플릿이 관리하는 JSON은 Biome 형식 대상에서 뺀다.
-        exclude: ^(renovate\.json|pyrightconfig\.json|\.github/.*|\.claude/.*)$
+        # 템플릿이 관리하는 JSON과 여우 테마(brand에서 생성)는 Biome 형식 대상에서 뺀다.
+        exclude: ^(renovate\.json|pyrightconfig\.json|\.github/.*|\.claude/.*|src/fox-theme\.css)$
+{%- else %}
+        # 여우 테마는 brand에서 생성해 템플릿이 관리하므로 Biome 형식 대상에서 뺀다(aind#157).
+        exclude: ^{{ node_dir }}/src/fox-theme\.css$
 {%- endif %}
+  - repo: local
+    hooks:
+      # 여우 테마와 저장소가 덮어쓴 대표색의 글자 대비(밝은·어두운 테마 모두 4.5:1 이상, aind#157)
+      - id: theme-contrast
+        name: theme contrast
+        entry: python3 scripts/theme_contrast.py
+        language: system
+        pass_filenames: false
+        files: ^{% if node_dir != '.' %}{{ node_dir }}/{% endif %}src/.*\.css$
 {%- endif %}

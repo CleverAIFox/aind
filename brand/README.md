@@ -10,8 +10,9 @@
 
 | 파일 | 용도 |
 |---|---|
-| `tokens.json` | 색, 글꼴, 크기, 둥글기의 원본 |
+| `tokens.json` | 색, 글꼴, 크기, 둥글기, shadcn/ui 화면 테마(`theme`)의 원본 |
 | `tokens.css` | 웹에서 불러 쓰는 CSS 변수. 자동 생성 |
+| `../template/…/src/fox-theme.css` | shadcn/ui 화면의 여우 테마. 자동 생성. 템플릿 node 층이 준다 |
 | `glyphs.py` | 여우가 품는 물건 |
 | `build.py` | 대비를 검사하고 위 파일을 만든다 |
 | `preview.html` | 밝은 화면과 어두운 화면 미리 보기 |
@@ -61,13 +62,33 @@ CleverFox-Agent는 `build.py`의 `AGENT_SVG`가 원본이다. 색 가운데 `tok
 | 층 | 가진 곳 | 무엇 |
 |---|---|---|
 | 공통 | aind `brand/` | 간격, 버튼 모양(둥글기, 크기), 성공·오류·알림 색, 바탕과 글씨 색, 글꼴, 기본 여우(대표색의 기본값과 여우 로고) |
-| 프로젝트 | 각 저장소 | 대표색(`semantic`의 `main`, `main-strong`, `on-main`, 밝은 화면·어두운 화면 둘 다)과 로고 |
+| 프로젝트 | 각 저장소 | 대표색(`semantic`의 `main`, `main-strong`, `on-main`, shadcn/ui 화면에서는 `--primary`, `--primary-foreground`, `--ring`. 밝은 화면·어두운 화면 둘 다)과 로고 |
 
 - 프로젝트는 대표색과 로고만 덮어쓴다. 나머지 토큰은 고치지 않는다. 덮어쓴 대표색도 `build.py`와 같은 대비 기준을 통과해야 한다.
 - 공통의 작은 변경(토큰 값만 바뀌고 이름과 층은 같음)은 템플릿 갱신으로 그대로 물려받는다.
 - 공통의 큰 변경(토큰이 빠지거나 이름·뜻이 바뀜, 층 구조가 바뀜)은 aind가 그 판을 낼 때 프로젝트마다 다시 보기 이슈를 연다.
 - 토큰(MIT)은 copier 템플릿으로 주고 Renovate가 퍼뜨린다. 로고는 모든 권리를 보유한 파일이라 복사하지 않고 aind `brand/logo/`의 파일을 태그를 고정한 주소로 링크한다.
 - 간격 토큰은 아직 `tokens.json`에 없다. 인증 스타터(CleverAIFox/aind#78)가 토큰을 처음 받아 쓸 때 더한다.
+
+## 화면 테마(shadcn/ui)
+
+모든 화면의 기본은 shadcn/ui다(Base UI 기반 Luma 스타일, aind#157). 사용자가 ptah의 시안 「Ptah 앱 시안」과 그 화면 ADR(ptah ADR-0012)을 승인했고(2026-12-28), 이 값을 모든 화면의 기본으로 넓히라고 지시했다(사용자 지시 2026-12-28, aind#157).
+
+- 템플릿 node 층이 `src/fox-theme.css`를 준다. 이 파일은 `tokens.json`의 `theme`, `font`, `radius`로 `build.py`가 만든다.
+- 저장소의 `src/index.css`는 이 파일을 불러오고 대표색(`--primary`, `--primary-foreground`, `--ring`)만 덮어쓴다.
+- 깔기는 `just ui-init`(공식 CLI `shadcn@4.24.1 init --base base --preset luma`)다.
+- 글자 대비는 템플릿의 `scripts/theme_contrast.py`가 커밋 때 잰다. 대상은 29쌍이고, 밝은 테마와 어두운 테마 모두 4.5:1 이상이어야 한다.
+- 토큰 이름은 shadcn 변수(`--background`, `--primary` 등)다. `--c-` 세 층 토큰(`tokens.css`)은 shadcn을 쓰지 않는 화면과 로고 생성에 남는다.
+
+| 항목 | 시안 값(사용자 승인) | 전(brand 2판) |
+| --- | --- | --- |
+| 글꼴 | Pretendard(가변 woff2를 앱에 넣음, CDN 없음), 대체 Apple SD Gothic Neo, Malgun Gothic | IBM Plex Sans KR(파일 없음) |
+| 글씨 크기 | 본문 14px(`text-sm`), 작은 글씨 12~13px | 본문 17px, 최소 15px |
+| 둥글기 | `--radius: .625rem`. Luma 부품은 카드와 버튼 2.6배, 입력 칸 2.2배 | 카드 28px, 버튼 18px, 입력 칸 16px |
+| 밝은 테마 색(oklch) | background 1 0 0, foreground .21 .012 240, primary .5 .1 237, muted .965 .004 240, muted-foreground .5 .015 240, destructive .55 .2 27, warn .53 .15 45, border .92 .005 240, sidebar .975 .004 240 | `semantic` 색 |
+| 어두운 테마 색(oklch) | background .2 .01 245, foreground .96 .004 240, card .24 .012 245, primary .75 .1 232, muted .28 .012 245, muted-foreground .72 .015 240, destructive .7 .18 25, warn .8 .12 60, sidebar .165 .01 245 | `semantic` 색 |
+
+나머지 값(card, primary-foreground, input, ring, sidebar-accent, 어두운 테마의 border)은 시안을 옮긴 ptah `frontend/src/index.css`의 값이다. 전부 `tokens.json`의 `theme`에 있다.
 
 ## 규칙
 
@@ -76,7 +97,7 @@ CleverFox-Agent는 `build.py`의 `AGENT_SVG`가 원본이다. 색 가운데 `tok
 3. 성공, 오류, 확인은 색과 함께 기호(✓ ✕ !)와 글을 적는다.
 4. 로고를 늘이거나 기울이거나 다른 색으로 칠하지 않는다.
 5. 카카오와 구글 버튼은 각 회사의 공식 모양을 쓰고 이 토큰을 읽지 않는다.
-6. 어두운 화면에서 15px보다 작은 글씨를 쓰지 않는다. 크기 토큰은 모두 15px 이상이다.
+6. 글씨는 본문 14px, 작은 글씨 12~13px보다 작게 쓰지 않는다. 밝은 화면과 어두운 화면 모두 글자 대비 4.5:1 이상이다(전에는 15px 하한이었다. 위 「화면 테마」).
 
 ## 다시 만들기
 
@@ -88,6 +109,6 @@ cd brand && uv run --with cairosvg --with pillow build.py
 
 ## 확인하지 않은 것
 
-- IBM Plex Sans KR 글꼴 파일은 들어 있지 않다. 없으면 기기 기본 글꼴로 보인다.
+- 시안에는 성공 색이 없다. shadcn/ui 화면에서 성공은 기호(✓)와 글로만 보인다(`--c-success-*`는 shadcn을 쓰지 않는 화면에 남아 있다).
 - 비슷한 상표가 있는지 찾아보지 않았다.
 - 사람들에게 보여 주고 시험하지 않았다.
