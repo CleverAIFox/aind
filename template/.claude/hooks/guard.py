@@ -14,6 +14,10 @@
     - 흔한 골든·스냅숏 갱신 플래그(``--update-golden``, ``--snapshot-update`` 등)
     - 사람의 확인을 대신하는 것(``--signoff``, ``git commit -s``, PR 승인)
     - 도구별 지침 파일 만들기(CLAUDE.md 등. 금지 지침 파일 훅과 같은 목록)
+    - 에이전트 계정 바꾸기(#112 5단계)를 켠 뒤(환경 변수 ``AIND_AGENT_ACCOUNT=app``):
+      사용자 토큰 꺼내기(``gh auth token``, 키체인 값 직접 읽기), ``gh auth``
+      로그인·전환, 명령 안에서 자격 증명 환경(``GH_TOKEN``, ``GH_CONFIG_DIR``,
+      ``GIT_CONFIG_*``)이나 git 자격 증명 도우미 바꾸기. 끈 동안은 보지 않는다.
     - 저장소 밖에 새 파일 만들기(Write, Bash의 ``>``, ``cp``, ``mv``, ``tee``,
       ``mkdir``, ``touch``, ``mktemp``, ``git clone``, ``curl -o`` 등, aind#156).
       임시 파일은 저장소의 ``.tmp/``에 둔다. 허용 목록(``ALLOW_DEFAULT``와
@@ -207,6 +211,51 @@ def mktemp_path(args: list[str]) -> str:
         return template
     base = folder or os.environ.get("TMPDIR") or "/tmp"
     return os.path.join(base, os.path.basename(template) or "mktemp.new")
+
+
+# 에이전트 계정 바꾸기(#112 5단계, ADR-0017). Claude Code 설정의 env가 이 값을 app으로
+# 두면 켜진다. 켜기 전에는 아래 검사를 하지 않는다.
+AGENT_ACCOUNT_ENV = "AIND_AGENT_ACCOUNT"
+GH_AUTH_BLOCKED = {"token", "login", "switch", "refresh", "setup-git", "logout"}
+CREDENTIAL_ENV = re.compile(
+    r"^(GH_TOKEN|GITHUB_TOKEN|GH_ENTERPRISE_TOKEN|GITHUB_ENTERPRISE_TOKEN"
+    r"|GH_CONFIG_DIR|GH_HOST|GIT_CONFIG_(COUNT|GLOBAL|SYSTEM|NOSYSTEM|PARAMETERS)"
+    r"|GIT_CONFIG_(KEY|VALUE)_\d+|GIT_ASKPASS|SSH_ASKPASS)$"
+)
+AGENT_BLOCK = (
+    "에이전트 계정(CleverFox-Agent)으로 일하는 동안에는 {what}. GitHub에 쓰는 명령은 "
+    "just agent <명령>으로 돌립니다(#112, ADR-0017)."
+)
+
+
+def agent_account_on() -> bool:
+    """에이전트 계정 바꾸기가 켜졌나."""
+    return os.environ.get(AGENT_ACCOUNT_ENV) == "app"
+
+
+def check_agent_account(tokens: list[str]) -> str | None:
+    """켰을 때만: 사용자 토큰에 닿거나 자격 증명을 바꾸는 토막을 막는다."""
+    for t in tokens:
+        m = ASSIGNMENT.match(t)
+        if m and CREDENTIAL_ENV.match(m.group(1)):
+            return AGENT_BLOCK.format(what=f"{m.group(1)}를 바꿀 수 없습니다")
+    for i, t in enumerate(tokens):
+        name = PurePosixPath(t).name
+        rest = tokens[i + 1 :]
+        if name == "gh" and rest[:1] == ["auth"] and set(rest[1:2]) & GH_AUTH_BLOCKED:
+            return AGENT_BLOCK.format(what=f"gh auth {rest[1]}를 쓸 수 없습니다")
+        # 키체인 값은 keychain.py와 agent_token.py가 안에서만 꺼낸다(화면에 남지 않게).
+        if (
+            name == "security"
+            and rest[:1]
+            and re.fullmatch(r"find-\w+-password", rest[0])
+        ):
+            return AGENT_BLOCK.format(what="키체인의 비밀번호를 직접 꺼낼 수 없습니다")
+        credential = any("credential" in a.lower() for a in rest)
+        sub = git_args(tokens[i:]) if name == "git" else None
+        if credential and sub and ("-c" in rest or sub[0] == "config"):
+            return AGENT_BLOCK.format(what="git 자격 증명 도우미를 바꿀 수 없습니다")
+    return None
 
 
 OPERATORS = {"&&", "||", ";", "|", "&", ";;", "|&"}
@@ -445,6 +494,8 @@ def check_bash(
             if matches_rule(seg, rule):
                 return f"`{' '.join(rule)}`는 사람만 칩니다(.claude/human-only.txt)."
         if reason := check_segment(seg):
+            return reason
+        if agent_account_on() and (reason := check_agent_account(seg)):
             return reason
         if where is None:
             continue

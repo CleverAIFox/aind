@@ -4,6 +4,7 @@
     python3 scripts/agent_token.py store <키 파일>  # 키체인에 넣고 파일을 지운다
     python3 scripts/agent_token.py check           # 토큰을 만들 수 있는지(값은 안 보임)
     python3 scripts/agent_token.py run <명령...>    # 설치 토큰을 GH_TOKEN으로 넘겨 실행
+    python3 scripts/agent_token.py env             # 5단계의 Claude Code env(보기만)
 
 키 값과 토큰은 화면, 파일, 명령줄 인자에 남기지 않는다(ADR-0014, ADR-0017).
 
@@ -41,6 +42,28 @@ KEY_SERVICE = "cleverfox-agent-private-key"
 BOT_NAME = "cleverfox-agent[bot]"
 BOT_EMAIL = "374241119+cleverfox-agent[bot]@users.noreply.github.com"
 API = os.environ.get("AIND_GITHUB_API", "https://api.github.com")
+
+
+# 에이전트 계정 바꾸기(#112 5단계)의 Claude Code 사용자 설정 env.
+# 사용자 토큰이 든 gh 설정 대신 빈 폴더를 보게 하고, git 자격 증명 도우미를
+# gh 하나로 둔다(빈 값이 앞의 도우미를 지운다).
+# AIND_AGENT_ACCOUNT=app은 guard.py의 켠 뒤 검사를 켠다. 값에 비밀은 없다.
+AGENT_GH_DIR = "~/.config/aind/agent-gh"
+HELPER_KEY = "credential.https://github.com.helper"
+
+
+def agent_env(home: str | None = None) -> dict[str, str]:
+    """5단계에 Claude Code 설정(``env``)에 넣을 값."""
+    gh_dir = AGENT_GH_DIR.replace("~", home or str(Path.home()), 1)
+    return {
+        "AIND_AGENT_ACCOUNT": "app",
+        "GH_CONFIG_DIR": gh_dir,
+        "GIT_CONFIG_COUNT": "2",
+        "GIT_CONFIG_KEY_0": HELPER_KEY,
+        "GIT_CONFIG_VALUE_0": "",
+        "GIT_CONFIG_KEY_1": HELPER_KEY,
+        "GIT_CONFIG_VALUE_1": "!gh auth git-credential",
+    }
 
 
 class Failed(Exception):
@@ -185,6 +208,10 @@ def main(argv: list[str]) -> int:
         if len(argv) == 2 and argv[0] == "store":
             store(Path(argv[1]).expanduser())
             print(f"키를 키체인({KEY_SERVICE})에 넣고 키 파일을 지웠다.")
+            return 0
+        if argv == ["env"]:
+            # 보이기만 한다. 켜는 일(dotfiles의 Claude Code 설정에 넣기)은 사람이 한다.
+            print(json.dumps({"env": agent_env()}, indent=2, ensure_ascii=False))
             return 0
         if argv == ["check"]:
             token()
