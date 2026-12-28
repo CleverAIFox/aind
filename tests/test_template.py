@@ -723,9 +723,37 @@ def clean_repo(tmp_path: Path) -> Path:
     return path
 
 
-def run_clean(path: Path, *args: str, answers: str | None = None) -> str:
-    """just clean을 돌린다. answers가 있으면 미정 항목 질문에 그 답을 넣는다."""
-    env = {**os.environ, "AIND_CLEAN_ASK": "1" if answers is not None else "0"}
+CLEAN_GH = """#!/usr/bin/env bash
+# 가짜 gh: 열린 이슈 목록으로 CLEAN_ISSUES를 내거나, CLEAN_GH_FAIL이면 실패한다.
+if [[ -n "${CLEAN_GH_FAIL:-}" ]]; then echo "HTTP 401: Bad credentials" >&2; exit 1; fi
+printf '%s' "${CLEAN_ISSUES:-[]}"
+"""
+
+
+def run_clean(
+    path: Path,
+    *args: str,
+    answers: str | None = None,
+    issues: list[dict] | None = None,
+    gh_fails: bool = False,
+) -> str:
+    """just clean을 돌린다. answers가 있으면 미정 항목 질문에 그 답을 넣는다.
+
+    gh는 가짜다. issues가 열린 이슈 목록이고, gh_fails면 이슈를 읽지 못한다.
+    """
+    bin_dir = path.parent / "clean-bin"
+    bin_dir.mkdir(exist_ok=True)
+    (bin_dir / "gh").write_text(CLEAN_GH, "utf-8")
+    (bin_dir / "gh").chmod(0o755)
+    env = {
+        **os.environ,
+        "AIND_CLEAN_ASK": "1" if answers is not None else "0",
+        "PATH": f"{bin_dir}{os.pathsep}{os.environ['PATH']}",
+        "CLEAN_ISSUES": json.dumps(issues or []),
+    }
+    env.pop("CLEAN_GH_FAIL", None)
+    if gh_fails:
+        env["CLEAN_GH_FAIL"] = "1"
     result = subprocess.run(
         ["just", "clean", *args],
         cwd=path,
@@ -792,6 +820,54 @@ def test_clean_records_answer_for_undecided(
     again = run_clean(path, answers="")
     assert "미정" not in again
     assert (path / "notes.bak").exists() == (section == "[둘 것]")
+
+
+def test_clean_keeps_tmp_file_an_open_issue_points_to(tmp_path: Path) -> None:
+    """사례 1(aind#32): 열린 이슈가 가리키는 넘겨받은 원고는 남기고 알린다(#119)."""
+    path = clean_repo(tmp_path)
+    kept = path / ".tmp/handoff/Skills 운영.md"
+    kept.write_text("원고\n", "utf-8")
+    issues = [{"number": 32, "body": "참고: `.tmp/handoff/Skills 운영.md`를 본다."}]
+    preview = run_clean(path, "--dry-run", issues=issues)
+    assert (
+        "남길 것(가리키는 곳 있음): .tmp/handoff/Skills 운영.md ← 이슈 #32" in preview
+    )
+    out = run_clean(path, issues=issues)
+    assert kept.exists()
+    assert not (path / ".tmp/handoff/note.md").exists(), "가리키지 않는 파일은 지운다"
+    assert "남김(" in out and "이슈 #32" in out
+
+
+def test_clean_keeps_tmp_folder_an_open_issue_points_to(tmp_path: Path) -> None:
+    """사례 2(dotfiles#33): 이슈 본문이 지정한 측정 원자료 폴더는 통째로 남긴다."""
+    path = clean_repo(tmp_path)
+    raw = path / ".tmp/hermes/run1/log.json"
+    raw.parent.mkdir(parents=True)
+    raw.write_text("{}\n", "utf-8")
+    issues = [{"number": 33, "body": "원자료는 .tmp/hermes/에 둔다."}]
+    run_clean(path, issues=issues)
+    assert raw.exists()
+    assert not (path / ".tmp/handoff").exists(), "가리키지 않는 폴더는 지운다"
+
+
+def test_clean_keeps_tmp_file_a_tracked_file_points_to(tmp_path: Path) -> None:
+    """추적하는 파일이 가리키는 .tmp/ 경로도 남긴다. 폴더 뒤 조사(/는)는 떼고 읽는다."""
+    path = clean_repo(tmp_path)
+    (path / "docs/plan.md").parent.mkdir(exist_ok=True)
+    (path / "docs/plan.md").write_text("측정 결과 .tmp/handoff/는 지우지 않는다.\n")
+    subprocess.run(["git", "add", "docs/plan.md"], cwd=path, check=True)
+    out = run_clean(path)
+    assert (path / ".tmp/handoff/note.md").exists()
+    assert "docs/plan.md" in out
+
+
+def test_clean_keeps_all_tmp_when_issues_unreadable(tmp_path: Path) -> None:
+    """이슈를 읽지 못하면 .tmp/는 하나도 지우지 않는다. 다른 정리는 그대로 한다."""
+    path = clean_repo(tmp_path)
+    out = run_clean(path, gh_fails=True)
+    assert (path / ".tmp/handoff/note.md").exists()
+    assert "열린 이슈를 읽지 못했다" in out
+    assert not (path / "src/__pycache__").exists()
 
 
 COMMON_BUTTONS = {"setup", "sync", "check", "ship", "clean"}
