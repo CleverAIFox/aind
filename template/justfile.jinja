@@ -76,6 +76,12 @@ judge *args:
 ship msg evidence="":
     bash scripts/ship.sh "$@"
 
+# 예: just close 12 "#15에서 끝냄". 칸마다 상태(했다 #PR 등)가 없으면 닫지 않는다
+# 이슈를 손으로 닫고, issue-checklist가 다시 열지 않았는지 실제 상태를 읽어 보인다
+[group('가끔')]
+close number note="":
+    python3 scripts/closes.py close "$@"
+
 # 비밀값: just secret list | set <이름> | run <명령...>. 목록은 secrets.txt, 값은 키체인
 [group('가끔')]
 secret *args:

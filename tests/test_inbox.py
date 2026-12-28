@@ -25,6 +25,9 @@ elif a[:2] == ["issue", "list"]:
     print(json.dumps(state.get("issues", [])))
 elif a[:2] == ["pr", "list"]:
     print(json.dumps(state.get("prs", [])))
+elif a[:2] == ["pr", "view"]:
+    key = a[2] if "-R" not in a else a[a.index("-R") + 1] + "#" + a[2]
+    print(json.dumps({"state": state.get("pr_states", {}).get(key, "OPEN")}))
 elif a[:2] == ["release", "list"]:
     print(json.dumps([{"tagName": t} for t in state.get("tags", [])][:1]))
 elif a[0] == "api" and ("/alerts?" in a[1] or a[1].endswith("/default-setup")):
@@ -342,3 +345,50 @@ def test_no_alerts_is_none(tmp_path: Path) -> None:
     code_, out = run_inbox(tmp_path, {})
     assert code_ == 0, out
     assert part(out, "보안 경보(High 이상과 키 노출, 맨 먼저 본다):") == "- 없음"
+
+
+def closer(n: int, repo: str = "o/r") -> dict:
+    """이슈를 닫겠다고 적은 PR 참조(gh의 closedByPullRequestsReferences 한 항목)."""
+    owner, name = repo.split("/")
+    return {"number": n, "repository": {"name": name, "owner": {"login": owner}}}
+
+
+def test_tidy_candidates(tmp_path: Path) -> None:
+    """정리할 후보: 칸이 모두 찬 것, 닫을 PR이 병합된 것, 선행이 모두 닫힌 것."""
+    full = issue(1, "칸이 모두 참", body="- [x] 가\n- [ ] 나 — 했다 #9\n")
+    merged = issue(2, "PR 병합됨")
+    merged["closedByPullRequestsReferences"] = [closer(5), closer(6, "o/other")]
+    deps = issue(3, "선행 닫힘", body="선행: #40, o/other#41\n")
+    code, out = run_inbox(
+        tmp_path,
+        {
+            "issues": [full, merged, deps],
+            "pr_states": {"5": "MERGED", "o/other#6": "MERGED"},
+        },
+    )
+    assert code == 0, out
+    got = part(out, "정리할 후보")
+    assert "#1 칸이 모두 참: 할 일 칸 2개가 모두 참" in got
+    assert "#2 PR 병합됨: 닫겠다고 적은 PR #5, o/other#6 병합됨" in got
+    assert "#3 선행 닫힘: 선행 #40, o/other#41 모두 닫힘" in got
+    # 후보도 할 일에서 빠지지 않는다. 닫는 것은 사람이나 에이전트가 정한다.
+    assert "#1 칸이 모두 참" in part(out, "할 일(")
+
+
+def test_not_tidy_candidates(tmp_path: Path) -> None:
+    """빈 칸이 있거나, 칸이 없거나, PR이 열려 있거나, 선행이 열린 것은 후보가 아니다."""
+    empty = issue(1, "빈 칸", body="- [x] 가\n- [ ] 나\n")
+    plain = issue(2, "칸 없음", body="그냥 글\n")
+    open_pr = issue(3, "PR 열림")
+    open_pr["closedByPullRequestsReferences"] = [closer(5), closer(7)]
+    waiting = issue(4, "선행 열림", body="선행: #1, #40\n")
+    agent_box = issue(8, "코드 블록 안 칸", body="```\n- [x] 가\n```\n")
+    code, out = run_inbox(
+        tmp_path,
+        {
+            "issues": [empty, plain, open_pr, waiting, agent_box],
+            "pr_states": {"7": "CLOSED"},
+        },
+    )
+    assert code == 0, out
+    assert part(out, "정리할 후보") == "- 없음"

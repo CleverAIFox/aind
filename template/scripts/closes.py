@@ -10,11 +10,16 @@ issue-checklist 워크플로가 곧바로 다시 연다. 병합만 보고 "닫�
   못하면 1로 끝나고, PR을 올리지 않는다.
 - ``after <브랜치 또는 PR>``: 병합된 PR이 닫은 이슈마다, 병합 뒤의 issue-checklist
   실행이 끝나기를 기다린 다음 실제 상태를 읽어 보인다. 열린 것이 있으면 1.
+- ``close <번호> [댓글]``(``just close``): 이슈를 손으로 닫는다. 손으로 닫으면 찍은
+  칸만으로는 모자라고 칸마다 상태(``했다 #PR`` 등)가 있어야 한다(issue-checklist와
+  같은 규칙). 빈 칸이 있으면 닫지 않고 알린다. 닫은 뒤에는 issue-checklist를 기다려
+  실제 상태를 읽는다(aind#166).
 
 표준 라이브러리만 쓴다.
 
     python3 scripts/closes.py before body.md
     python3 scripts/closes.py after work/20261228-101010
+    python3 scripts/closes.py close 12 "#15에서 끝냄"
 """
 
 from __future__ import annotations
@@ -24,7 +29,7 @@ import re
 import subprocess
 import sys
 import time
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -123,6 +128,64 @@ def settled(merged: datetime, count: int) -> bool:
     return len(recent) >= count and all(r["status"] == "completed" for r in recent)
 
 
+def wait_checklist(since: datetime, count: int) -> None:
+    """시각 since 뒤의 issue-checklist 실행이 count개 끝나기를 SETTLE초까지 기다린다."""
+    deadline = time.time() + SETTLE
+    while not settled(since, count):
+        if time.time() > deadline:
+            print("issue-checklist 실행이 3분 안에 끝나지 않아 지금 상태를 읽습니다.")
+            return
+        time.sleep(PAUSE)
+
+
+def state_of(n: str) -> str:
+    """이슈의 지금 상태. 못 읽으면 "읽지 못함"."""
+    try:
+        return gh("issue", "view", n, "--json", "state", "--jq", ".state").strip()
+    except (subprocess.CalledProcessError, OSError):
+        return "읽지 못함"
+
+
+def close(n: str, note: str | None) -> int:
+    """이슈를 손으로 닫는다. 빈 칸이 있으면 닫지 않는다. 닫은 뒤 실제 상태를 읽는다."""
+    try:
+        owner = json.loads(gh("repo", "view", "--json", "owner"))["owner"]["login"]
+        issue = json.loads(
+            gh("issue", "view", n, "--json", "author,title,body,state,stateReason")
+        )
+        user_wrote = not issue_checklist.agent_edited(n)
+    except (subprocess.CalledProcessError, OSError, KeyError, TypeError, ValueError):
+        print(f"#{n}을 읽지 못했습니다. 번호가 맞는지 보세요.")
+        return 1
+    if issue.get("state") == "CLOSED":
+        print(f"#{n}: 이미 닫혀 있습니다.")
+        return 0
+    if not issue_checklist.skip_reason(issue, owner):
+        empty = issue_checklist.missing(issue.get("body") or "", False, user_wrote)
+        if empty:
+            print(f"#{n}의 할 일 칸 {len(empty)}개에 상태가 없어 닫지 않았습니다:")
+            for text in empty:
+                print(f"- {text}")
+            print(
+                "손으로 닫을 때는 칸마다 `했다 #PR`, `안 한다: 까닭(사용자 결정)`, "
+                "`나중에 #이슈` 가운데 하나를 적습니다."
+            )
+            return 1
+    started = datetime.now(UTC)
+    try:
+        gh("issue", "close", n, *(["--comment", note] if note else []))
+    except (subprocess.CalledProcessError, OSError):
+        print(f"#{n}을 닫지 못했습니다.")
+        return 1
+    wait_checklist(started, 1)
+    state = state_of(n)
+    if state == "CLOSED":
+        print(f"#{n}: 닫힘")
+        return 0
+    print(f"#{n}: 닫히지 않음({state}). 까닭: gh issue view {n} --comments")
+    return 1
+
+
 def after(pr: str) -> int:
     """병합된 PR이 닫은 이슈의 실제 상태를 보인다."""
     try:
@@ -135,19 +198,10 @@ def after(pr: str) -> int:
     numbers = [str(i["number"]) for i in data.get("closingIssuesReferences") or []]
     if not numbers or not data.get("mergedAt"):
         return 0
-    merged = parse_time(data["mergedAt"])
-    deadline = time.time() + SETTLE
-    while not settled(merged, len(numbers)):
-        if time.time() > deadline:
-            print("issue-checklist 실행이 3분 안에 끝나지 않아 지금 상태를 읽습니다.")
-            break
-        time.sleep(PAUSE)
+    wait_checklist(parse_time(data["mergedAt"]), len(numbers))
     still_open = 0
     for n in numbers:
-        try:
-            state = gh("issue", "view", n, "--json", "state", "--jq", ".state").strip()
-        except (subprocess.CalledProcessError, OSError):
-            state = "읽지 못함"
+        state = state_of(n)
         if state == "CLOSED":
             print(f"#{n}: 닫힘")
         else:
@@ -158,8 +212,13 @@ def after(pr: str) -> int:
 
 def main(argv: list[str]) -> int:
     """명령줄 입구."""
+    if argv[:1] == ["close"] and len(argv) in (2, 3):
+        return close(argv[1].lstrip("#"), argv[2] if len(argv) == 3 else None)
     if len(argv) != 2 or argv[0] not in ("before", "after"):
-        print("쓰는 법: closes.py before <본문 파일> | after <브랜치 또는 PR>")
+        print(
+            "쓰는 법: closes.py before <본문 파일> | after <브랜치 또는 PR>"
+            " | close <번호> [댓글]"
+        )
         return 2
     return before(argv[1]) if argv[0] == "before" else after(argv[1])
 

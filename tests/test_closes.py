@@ -42,6 +42,15 @@ elif a[:2] == ["issue", "view"]:
                           "state": issue["state"], "stateReason": None}))
 elif a[:2] == ["pr", "view"]:
     print(json.dumps(world["pr"]))
+elif a[:2] == ["issue", "close"]:
+    issue = world["issues"][a[2]]
+    issue["state"] = issue.get("after_close", "CLOSED")
+    world.setdefault("closed", []).append(a[2:])
+    json.dump(world, open(os.environ["FAKE_WORLD"], "w", encoding="utf-8"))
+elif a[:2] == ["run", "list"] and world.get("runs") == "now":
+    from datetime import datetime, timezone
+    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    print(json.dumps([{"createdAt": now, "status": "completed"}]))
 elif a[:2] == ["run", "list"]:
     print(json.dumps(world.get("runs", [])))
 else:
@@ -192,3 +201,78 @@ def test_ship_runs_both_checks() -> None:
         < ship.rindex("just sync")
     )
     assert ship.rstrip().endswith('exit "$closed"')
+
+
+def world_after(tmp_path: Path) -> dict:
+    """가짜 gh가 고친 뒤의 세계."""
+    return json.loads((tmp_path / "world.json").read_text("utf-8"))
+
+
+@pytest.mark.parametrize(
+    ("issue_body", "closed"),
+    [
+        (
+            "- [ ] 했다 #8\n- [ ] 나중에 #9\n- [ ] 안 한다: 필요 없음(사용자 결정)\n",
+            True,
+        ),
+        ("할 일 칸이 없는 이슈\n", True),
+        # 손으로 닫을 때는 찍은 칸만으로는 모자라다(issue-checklist와 같은 규칙).
+        ("- [x] 찍기만 한 칸\n", False),
+        (EMPTY, False),
+    ],
+)
+def test_close_refuses_boxes_without_state(
+    tmp_path: Path, issue_body: str, closed: bool
+) -> None:
+    """칸마다 상태가 있을 때만 닫고, 아니면 빈 칸을 보이고 닫지 않는다."""
+    world = {"issues": {"7": {"body": issue_body, "state": "OPEN"}}, "runs": "now"}
+    r = closes(tmp_path, world, "close", "#7", "#8에서 끝냄")
+    after = world_after(tmp_path)
+    if closed:
+        assert r.returncode == 0, r.stdout
+        assert after["closed"] == [["7", "--comment", "#8에서 끝냄"]]
+        assert "#7: 닫힘" in r.stdout
+    else:
+        assert r.returncode == 1
+        assert "closed" not in after
+        assert "닫지 않았습니다" in r.stdout
+
+
+def test_close_reports_reopened_issue(tmp_path: Path) -> None:
+    """닫은 뒤 issue-checklist가 다시 열면 닫혔다고 하지 않는다."""
+    issue = {"body": "- [ ] 했다 #8\n", "state": "OPEN", "after_close": "OPEN"}
+    r = closes(tmp_path, {"issues": {"7": issue}, "runs": "now"}, "close", "7")
+    assert r.returncode == 1
+    assert "#7: 닫히지 않음(OPEN)" in r.stdout
+    assert world_after(tmp_path)["closed"] == [["7"]]
+
+
+def test_close_already_closed_and_agent_drop(tmp_path: Path) -> None:
+    """이미 닫힌 것은 그대로 두고, 에이전트가 쓴 "안 한다"로는 닫지 않는다."""
+    world = {"issues": {"7": {"body": "x", "state": "CLOSED"}}}
+    assert closes(tmp_path, world, "close", "7").returncode == 0
+    assert "closed" not in world_after(tmp_path)
+    drop = "- [ ] 안 한다: 필요 없음(사용자 결정)\n"
+    world = {
+        "issues": {
+            "7": {"body": drop, "state": "OPEN", "editor": "app/cleverfox-agent"}
+        }
+    }
+    r = closes(tmp_path, world, "close", "7")
+    assert r.returncode == 1
+    assert "사용자 결정은 사용자 계정으로" in r.stdout
+
+
+def test_close_recipe_and_rule() -> None:
+    """just close가 aind와 템플릿에 있고, AGENTS.md가 열린 이슈 훑기를 둔다."""
+    tpl = (ROOT / "template/justfile.jinja").read_text("utf-8")
+    assert '\nclose number note="":\n    python3 scripts/closes.py close "$@"\n' in tpl
+    own = (ROOT / "justfile").read_text("utf-8")
+    assert (
+        '\nclose number note="":\n    python3 template/scripts/closes.py close' in own
+    )
+    for path in ("AGENTS.md", "template/AGENTS.md.jinja"):
+        agents = (ROOT / path).read_text("utf-8")
+        assert "`just close <번호>`" in agents
+        assert "열린 이슈를 모두 훑는다" in agents
+        assert "지금 할 수 있음 / 막힘: 까닭 / 사용자가 정할 것" in agents
