@@ -78,6 +78,14 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 3. aind 저장소에 Client ID를 변수 `AIND_BOT_CLIENT_ID`로 넣는다. 내려받은 비공개 키는 `just bot-key <키 파일 경로>`로 environment `aind-bot`의 비밀 `AIND_BOT_PRIVATE_KEY`에 넣는다. 이 environment는 `scripts/github-settings.sh`가 만들고 main에서 도는 실행만 들인다(브랜치에 올린 워크플로는 키를 읽지 못한다, ADR-0017). 키 파일을 확인하고 비밀 넣기가 성공한 뒤에만 키 파일을 지우므로, 경로가 틀리면 아무것도 지우지 않고 멈춘다. 실행마다 1시간짜리 설치 토큰을 새로 받는다.
 4. Mend Renovate 앱은 제거한다. Renovate 둘이 같은 저장소를 건드리면 서로 충돌한다.
 
+승인 구역 룰셋(ADR-0017): `review`(코드 소유자 검토, AIND-Bot은 PR로 우회)와 `renovate-branches`(`renovate/**` 브랜치는 AIND-Bot만 갱신)는 `.github/rulesets/`에 있다. 사용자가 자기 터미널에서 저장소 하나씩 켠다. 순서와 확인, 되돌리기는 #112에 있다.
+
+```bash
+python3 scripts/rulesets.py show dotfiles                    # 지금 룰셋 보기
+python3 scripts/rulesets.py apply dotfiles renovate-branches  # 켜고 확인
+python3 scripts/rulesets.py off dotfiles review               # 지우지 않고 끄기(on으로 다시 켠다)
+```
+
 ## 구조
 
 | 경로 | 내용 |

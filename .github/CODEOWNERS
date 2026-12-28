@@ -7,6 +7,7 @@
 /docs/adr/ @CleverAIFox
 /renovate.json @CleverAIFox
 /scripts/github-settings.sh @CleverAIFox
+/scripts/rulesets.py @CleverAIFox
 # 템플릿 쪽 짝: 갱신으로 하위 저장소에 퍼지고, 그곳에서는 AIND-Bot의 우회로 들어간다.
 /copier.yml @CleverAIFox
 /template/.claude/ @CleverAIFox
