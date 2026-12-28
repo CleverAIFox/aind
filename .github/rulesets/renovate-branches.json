@@ -1,0 +1,12 @@
+{
+  "name": "renovate-branches",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": { "include": ["refs/heads/renovate/**"], "exclude": [] }
+  },
+  "bypass_actors": [
+    { "actor_id": 6312177, "actor_type": "Integration", "bypass_mode": "always" }
+  ],
+  "rules": [{ "type": "update" }, { "type": "non_fast_forward" }]
+}
