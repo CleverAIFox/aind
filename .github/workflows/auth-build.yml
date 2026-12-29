@@ -1,0 +1,44 @@
+name: auth-build
+# 인증 스타터(auth)를 생성해 실제로 빌드하고 시험한다(aind#78 검토). auth 파일이 바뀐 PR과 main에서만 돈다.
+# 생성된 저장소의 Java 시험은 Testcontainers로 PostgreSQL·Redis를 띄운다(러너의 Docker).
+on:
+  pull_request:
+    paths:
+      - "template/*auth*/**"
+      - "template/docs/guides/*auth*"
+      - "template/justfile.jinja"
+      - "template/secrets.txt.jinja"
+      - "template/.github/workflows/*java*"
+      - "copier.yml"
+      - "tests/test_auth.py"
+      - ".github/workflows/auth-build.yml"
+  push:
+    branches: [main]
+    paths:
+      - "template/*auth*/**"
+      - "template/docs/guides/*auth*"
+      - "template/justfile.jinja"
+      - "template/secrets.txt.jinja"
+      - "template/.github/workflows/*java*"
+      - "copier.yml"
+      - "tests/test_auth.py"
+      - ".github/workflows/auth-build.yml"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  auth-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@c722c743dbd892aaee8cd40b27c07c71f159aa28 # v5.7.0
+      # 생성된 저장소의 mise.toml과 같은 Java. Gradle은 JAVA_HOME을 읽는다.
+      - run: |
+          mise install java@temurin-25
+          echo "JAVA_HOME=$(mise where java@temurin-25)" >> "$GITHUB_ENV"
+      - run: uv sync --locked
+      - run: uv run pytest -q tests/test_auth.py
+        env:
+          AIND_AUTH_BUILD: "1"
