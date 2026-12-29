@@ -34,6 +34,8 @@ import org.springframework.session.web.http.DefaultCookieSerializer;
  *       로그인을 끄는 설정은 두지 않는다(개발 환경에도).
  *   <li>로그아웃은 세션을 지운다. 지운 쿠키로는 다시 들어오지 못한다.
  *   <li>제공자로 보내는 요청에는 {@code state}와 PKCE를 붙인다. 바뀐 {@code state}로 돌아오면 실패한다.
+ *   <li>로그인하면 세션 번호를 새로 받는다(Spring Security 기본, ASVS V7.2.4).
+ *   <li>계정과 접속 주소마다 실패 수를 세어 막는다({@link LoginLimits}, {@link AllowlistUsers}).
  * </ul>
  */
 @Configuration
@@ -44,8 +46,11 @@ public class SecurityConfig {
     "/", "/index.html", "/assets/**", "/auth/**", "/favicon.ico", "/favicon.svg", "/error"
   };
 
-  /** 세션 쿠키 이름. */
-  static final String COOKIE = "SESSION";
+  /**
+   * 세션 쿠키 이름. {@code __Host-}는 Secure, Path=/, Domain 없음을 브라우저가 강제한다(ASVS V3.3.1). Safari는 {@code
+   * http://localhost}에서 이 이름의 쿠키를 받지 않는다(docs/guides/auth.md).
+   */
+  static final String COOKIE = "__Host-SESSION";
 
   @Bean
   SecurityFilterChain auth(
@@ -77,6 +82,7 @@ public class SecurityConfig {
         .csrf(c -> c.spa())
         .addFilterBefore(
             new SessionLimits(props.absoluteTimeout(), store), SecurityContextHolderFilter.class)
+        .addFilterBefore(new LoginLimits(store, props.limits()), SecurityContextHolderFilter.class)
         .addFilterAfter(new TermsGate(store, props.terms().version()), AuthorizationFilter.class);
     return http.build();
   }
@@ -124,7 +130,15 @@ public class SecurityConfig {
   /** 로그인 실패: 허용 목록 거절과 그 밖의 실패를 나눠 기록하고 화면으로 보낸다. */
   static AuthenticationFailureHandler failure(AuthStore store) {
     return (request, response, exception) -> {
-      if (exception instanceof NotAllowed no) {
+      if (exception instanceof Limited limited) {
+        store.event(
+            "limited",
+            limited.provider(),
+            limited.subject(),
+            Sessions.ip(request),
+            Sessions.agent(request));
+        response.sendRedirect("/?error=limited");
+      } else if (exception instanceof NotAllowed no) {
         store.event(
             "denied", no.provider(), no.subject(), Sessions.ip(request), Sessions.agent(request));
         response.sendRedirect("/?error=denied");

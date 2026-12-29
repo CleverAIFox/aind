@@ -107,7 +107,7 @@ def css() -> str:
     def ind(s: str) -> str:
         return "".join("  " + x + "\n" for x in s.splitlines())
 
-    out = "/* tokens.json에서 자동 생성. 직접 고치지 않는다. 화면 코드는 --c-, --font-, --size-, --radius-만 읽는다. */\n"
+    out = "/* tokens.json에서 자동 생성. 직접 고치지 않는다. 화면 코드는 --c-, --font-, --size-, --space-, --radius-만 읽는다. */\n"
     out += (
         ":root {\n  color-scheme: light;\n"
         + "".join(f"  --p-{k}: {v};\n" for k, v in P.items())
@@ -116,7 +116,7 @@ def css() -> str:
     out += (
         "".join(
             f"  --{g}-{k}: {v};\n"
-            for g in ("font", "size", "radius")
+            for g in ("font", "size", "space", "radius")
             for k, v in TOK[g].items()
         )
         + "}\n"
@@ -141,7 +141,7 @@ def fox_theme() -> str:
     저장소의 index.css가 이 파일을 불러오고 대표색(primary, primary-foreground,
     ring)만 덮어쓴다. 모양은 Biome 형식(탭)이다.
     """
-    theme, radius = TOK["theme"], TOK["radius"]
+    theme, radius, space = TOK["theme"], TOK["radius"], TOK["space"]
     font = TOK["font"]["sans"]
 
     def block(mode: str) -> str:
@@ -162,6 +162,8 @@ def fox_theme() -> str:
 \t--font-sans:
 \t\t{font.replace(", sans-serif", ",\n\t\tsans-serif")};
 \t--font-heading: var(--font-sans);
+\t/* 간격 단위(Tailwind의 p-1, gap-4 등은 이 값의 배수). tokens.json의 space */
+\t--spacing: {space["unit"]};
 \t--radius-sm: calc(var(--radius) * 0.6);
 \t--radius-md: calc(var(--radius) * 0.8);
 \t--radius-lg: var(--radius);

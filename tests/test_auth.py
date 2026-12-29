@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import shutil
 import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -45,6 +46,7 @@ def test_off_by_default(tmp_path: Path) -> None:
     assert not (dst / AUTH_JAVA).exists()
     assert not (dst / "src/auth").exists()
     assert not (dst / "docs/guides/auth.md").exists()
+    assert not (dst / "examples").exists()
     just = (dst / "justfile").read_text()
     assert "auth *args" not in just
     assert '"$@"\n\n# 예: just close' in just  # 끈 칸이 앞뒤 줄을 붙이지 않는다
@@ -66,13 +68,24 @@ def test_on_renders_server_screen_and_guide(rendered: Path) -> None:
         "TermsGate",
         "ServiceTokens",
         "AuthCli",
+        "LoginLimits",
+        "EventRetention",
     ]:
         assert (rendered / AUTH_JAVA / f"{name}.java").is_file()
     assert (rendered / "src/main/resources/auth/db/V1__auth.sql").is_file()
     assert (rendered / "src/test/java/app/auth/AuthFlowTests.java").is_file()
-    for name in ["AuthGate.tsx", "ProviderButtons.tsx", "api.ts", "providers.css"]:
+    assert (rendered / "src/test/java/app/auth/AuthAttackTests.java").is_file()
+    for name in [
+        "AuthGate.tsx",
+        "ProviderButtons.tsx",
+        "LoginHistory.tsx",
+        "api.ts",
+        "providers.css",
+    ]:
         assert (rendered / "src/auth" / name).is_file()
     assert (rendered / "docs/guides/auth.md").is_file()
+    assert (rendered / "src/fox-theme.ts").is_file()
+    assert 'import "../fox-theme";' in (rendered / "src/auth/AuthGate.tsx").read_text()
     assert "## 인증" in (rendered / "AGENTS.md").read_text()
     assert os.access(rendered / "gradlew", os.X_OK)
 
@@ -104,6 +117,8 @@ def test_cookie_flags_live_in_code(rendered: Path) -> None:
     ]:
         assert call in config
     assert "withPkce()" in config
+    # ASVS V3.3.1: __Host- 접두어(Safari의 http://localhost 제약은 안내에 적는다)
+    assert 'COOKIE = "__Host-SESSION"' in config
 
 
 def test_ci_brings_database_and_redis(rendered: Path) -> None:
@@ -132,6 +147,29 @@ def test_subfolders_point_build_at_screen(tmp_path: Path) -> None:
     assert "./apps/web/gradlew -p apps/web" in (dst / "justfile").read_text()
 
 
+def run_fastapi_example(rendered: Path, **env: str) -> subprocess.CompletedProcess[str]:
+    """생성된 저장소의 FastAPI 예제 시험을 aind의 Python으로 돌린다."""
+    return subprocess.run(
+        [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider", "."],
+        cwd=rendered / "examples/auth-fastapi",
+        capture_output=True,
+        text=True,
+        timeout=300,
+        env={**os.environ, "PYTHONDONTWRITEBYTECODE": "1", **env},
+    )
+
+
+def test_fastapi_example_verifies_rotation_and_rejects_bad_tokens(
+    rendered: Path,
+) -> None:
+    """받는 서비스 예제: 키 교체 중 두 키가 통하고, 알고리즘 바꿔치기·만료를 막는다."""
+    example = rendered / "examples/auth-fastapi"
+    assert (example / "uv.lock").is_file()
+    done = run_fastapi_example(rendered)
+    assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-4000:]
+    assert "15 passed" in done.stdout, done.stdout[-2000:]
+
+
 def test_owned_files_are_not_overwritten_on_update() -> None:
     skip = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
     for name in ["build.gradle.kts", "application.yaml", "Application.java"]:
@@ -154,6 +192,12 @@ def test_generated_project_builds_and_passes(rendered: Path) -> None:
         timeout=1800,
     )
     assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-4000:]
+    # Spring이 만든 서버 간 JWT를 FastAPI 예제가 받는지 본다(두 쪽의 약속).
+    contract = rendered / "build/auth-contract.json"
+    assert contract.is_file(), "Java 시험이 토큰을 남기지 않았다"
+    done = run_fastapi_example(rendered, AUTH_CONTRACT=str(contract))
+    assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-4000:]
+    assert " 1 skipped" not in done.stdout, "Spring 토큰 시험이 건너뛰어졌다"
 
 
 def test_release_builds_starter_before_tag() -> None:

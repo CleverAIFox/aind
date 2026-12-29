@@ -1,4 +1,4 @@
-/* tokens.json에서 자동 생성. 직접 고치지 않는다. 화면 코드는 --c-, --font-, --size-, --radius-만 읽는다. */
+/* tokens.json에서 자동 생성. 직접 고치지 않는다. 화면 코드는 --c-, --font-, --size-, --space-, --radius-만 읽는다. */
 :root {
   color-scheme: light;
   --p-blue-950: #0B1620;
@@ -61,6 +61,13 @@
   --size-body: 14px;
   --size-small: 13px;
   --size-caption: 12px;
+  --space-unit: 0.25rem;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-6: 1.5rem;
+  --space-8: 2rem;
   --radius-base: 0.625rem;
   --radius-card: calc(0.625rem * 2.6);
   --radius-button: calc(0.625rem * 2.6);

@@ -1,4 +1,5 @@
 import { type ReactNode, useEffect, useState } from "react";
+import "../fox-theme";
 import { agree, type Me, me } from "./api";
 import { GoogleButton, KakaoButton } from "./ProviderButtons";
 
@@ -6,13 +7,35 @@ import { GoogleButton, KakaoButton } from "./ProviderButtons";
 const ERRORS: Record<string, string> = {
 	denied: "허용된 계정이 아닙니다. 운영자에게 계정 등록을 부탁하세요.",
 	failed: "로그인하지 못했습니다. 다시 시도하세요.",
+	limited: "로그인 시도가 너무 많습니다. 한 시간 뒤에 다시 시도하세요.",
 };
+
+/**
+ * 여우 로고. 모든 권리를 보유한 파일이라 복사하지 않고 aind의 태그를 고정한 주소로 링크한다
+ * (brand/README.md 「테마 위계」). 저장소의 로고로 바꿔도 된다.
+ */
+const LOGO =
+	"https://raw.githubusercontent.com/CleverAIFox/aind/v0.9.3/brand/logo";
 
 /** 가운데 카드 하나(여우 테마의 card 색을 쓴다). */
 function Card({ title, children }: { title: string; children: ReactNode }) {
 	return (
 		<main className="flex min-h-svh items-center justify-center bg-background p-6 text-foreground">
 			<section className="w-full max-w-sm rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+				<img
+					src={`${LOGO}/fox-face-light.svg`}
+					alt=""
+					width={40}
+					height={40}
+					className="mb-4 dark:hidden"
+				/>
+				<img
+					src={`${LOGO}/fox-face-dark.svg`}
+					alt=""
+					width={40}
+					height={40}
+					className="mb-4 hidden dark:block"
+				/>
 				<h1 className="mb-5 text-lg font-semibold">{title}</h1>
 				{children}
 			</section>

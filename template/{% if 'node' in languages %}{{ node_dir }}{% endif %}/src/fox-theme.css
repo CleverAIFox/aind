@@ -14,6 +14,8 @@
 		"Pretendard Variable", Pretendard, "Apple SD Gothic Neo", "Malgun Gothic",
 		sans-serif;
 	--font-heading: var(--font-sans);
+	/* 간격 단위(Tailwind의 p-1, gap-4 등은 이 값의 배수). tokens.json의 space */
+	--spacing: 0.25rem;
 	--radius-sm: calc(var(--radius) * 0.6);
 	--radius-md: calc(var(--radius) * 0.8);
 	--radius-lg: var(--radius);

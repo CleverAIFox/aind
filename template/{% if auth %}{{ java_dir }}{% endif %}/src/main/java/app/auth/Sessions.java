@@ -3,6 +3,8 @@ package app.auth;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpSession;
 import java.util.Optional;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 
 /** 세션에 두는 값의 이름과 읽는 법(aind#78). 세션은 Redis에 있고 브라우저에는 쿠키만 간다. */
 public final class Sessions {
@@ -28,6 +30,22 @@ public final class Sessions {
     HttpSession session = request.getSession(false);
     Object value = session == null ? null : session.getAttribute(ACCOUNT);
     return value instanceof Long id ? Optional.of(id) : Optional.empty();
+  }
+
+  /**
+   * 본인의 것인지 확인한다(ASVS V8.2.2). 주소나 본문의 번호가 아니라 세션의 계정 번호와 견준다. 다르면 403, 로그인 전이면 401.
+   *
+   * <pre>{@code
+   * Note note = notes.find(id);
+   * Sessions.requireOwner(request, note.accountId());
+   * }</pre>
+   */
+  public static void requireOwner(HttpServletRequest request, long owner) {
+    long me =
+        account(request).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+    if (me != owner) {
+      throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+    }
   }
 
   /** 기록에 남길 접속 주소. 앞단 프록시를 쓰면 server.forward-headers-strategy를 켠다. */

@@ -10,6 +10,8 @@ from __future__ import annotations
 import importlib
 import json
 import re
+import shutil
+import subprocess
 import sys
 import time
 import types
@@ -222,3 +224,45 @@ def test_bot_colors_and_badges_are_recorded() -> None:
     assert "| CleverFox-Agent | `icon/cleverfox-agent-1024.png` | `#7A1730` |" in readme
     assert prim["blue-900"] == "#0C2233" and prim["wine-700"] == "#7A1730"
     assert "CleverFox-Agent" in (BRAND / "LICENSE").read_text("utf-8")
+
+
+NODE_DIR = "{% if 'node' in languages %}{{ node_dir }}{% endif %}"
+FOX_THEME_TS = ROOT / "template" / NODE_DIR / "src/fox-theme.ts"
+
+FOLLOW_SCRIPT = """
+const { followTheme } = await import(process.argv[1]);
+const cls = new Set(); let theme = null;
+const root = {
+  classList: { toggle: (n, on) => (on ? cls.add(n) : cls.delete(n)) },
+  getAttribute: () => theme,
+};
+let listener = null;
+const media = { matches: false, addEventListener: (_, f) => (listener = f),
+  removeEventListener: () => (listener = null) };
+const seen = [];
+followTheme(root, media); seen.push(cls.has("dark"));
+media.matches = true; listener(); seen.push(cls.has("dark"));
+theme = "light"; listener(); seen.push(cls.has("dark"));
+theme = "dark"; media.matches = false; listener(); seen.push(cls.has("dark"));
+console.log(JSON.stringify(seen));
+"""
+
+
+@pytest.mark.skipif(not shutil.which("node"), reason="node가 없다")
+def test_theme_follows_os_unless_fixed() -> None:
+    """OS가 어두워지면 .dark를 붙이고, data-theme이 있으면 그것을 따른다."""
+    done = subprocess.run(
+        ["node", "--input-type=module", "-e", FOLLOW_SCRIPT, FOX_THEME_TS.as_uri()],
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert done.returncode == 0, done.stderr
+    assert json.loads(done.stdout) == [False, True, False, True]
+
+
+def test_spacing_tokens_reach_both_css(build: types.ModuleType) -> None:
+    """간격 토큰은 tokens.css와 여우 테마 둘 다에 간다(aind#78)."""
+    unit = build.TOK["space"]["unit"]
+    assert f"--space-unit: {unit};" in build.css()
+    assert f"--spacing: {unit};" in build.fox_theme()

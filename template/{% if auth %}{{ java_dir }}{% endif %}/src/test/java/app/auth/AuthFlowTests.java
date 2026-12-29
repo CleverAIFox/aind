@@ -301,7 +301,8 @@ class AuthFlowTests extends AuthTestBase {
 
   @Test
   void serviceJwtIsShortLivedEs256() throws Exception {
-    SignedJWT jwt = SignedJWT.parse(tokens.mint(7));
+    String token = tokens.mint(7);
+    SignedJWT jwt = SignedJWT.parse(token);
     assertThat(jwt.verify(new ECDSAVerifier((ECPublicKey) KEYS.getPublic()))).isTrue();
     assertThat(jwt.getHeader().getAlgorithm()).isEqualTo(JWSAlgorithm.ES256);
     assertThat(jwt.getHeader().getKeyID()).isEqualTo(props.jwt().keyId());
@@ -313,6 +314,17 @@ class AuthFlowTests extends AuthTestBase {
             Duration.between(
                 claims.getIssueTime().toInstant(), claims.getExpirationTime().toInstant()))
         .isLessThanOrEqualTo(ServiceTokens.MAX);
+    // 받는 서비스(FastAPI 예제)가 이 토큰을 검증하는지 aind 시험이 본다(examples/auth-fastapi).
+    String contract =
+        String.format(
+            "{\"token\":\"%s\",\"kid\":\"%s\",\"publicKey\":\"%s\","
+                + "\"issuer\":\"%s\",\"audience\":\"%s\",\"sub\":\"7\"}",
+            token,
+            props.jwt().keyId(),
+            Base64.getEncoder().encodeToString(KEYS.getPublic().getEncoded()),
+            props.jwt().issuer(),
+            props.jwt().audience());
+    Files.writeString(Path.of("build/auth-contract.json"), contract);
   }
 
   @Test
