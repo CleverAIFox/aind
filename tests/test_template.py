@@ -655,7 +655,7 @@ def test_aind_bot_key_lives_in_main_only_environment() -> None:
     assert "gh secret set AIND_BOT_PRIVATE_KEY --env aind-bot" in justfile
     assert '\nrelease version:\n    bash scripts/release.sh "$@"\n' in justfile
     release = (ROOT / "scripts/release.sh").read_text("utf-8")
-    assert release.index("gh release create") < release.index(
+    assert release.index("scripts/release_tag.sh") < release.index(
         "gh workflow run renovate.yml --ref main"
     )
     assert "--event workflow_dispatch" in release

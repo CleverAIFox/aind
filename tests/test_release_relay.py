@@ -348,7 +348,7 @@ def test_release_rehearses_before_tag_and_follows_after_watch() -> None:
     """release는 태그 전에 예행연습, Renovate 실행을 지켜본 뒤 이어 달리기."""
     body = (ROOT / "scripts/release.sh").read_text("utf-8")
     rehearse = body.index("release_relay.py rehearse")
-    tag = body.index("gh release create")
+    tag = body.index("scripts/release_tag.sh")
     watch = body.index("gh run watch")
     follow = body.index('release_relay.py follow "$1"')
     assert rehearse < tag < watch < follow

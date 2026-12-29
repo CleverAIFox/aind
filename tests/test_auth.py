@@ -208,5 +208,5 @@ def test_release_builds_starter_before_tag() -> None:
     """릴리스는 태그를 붙이기 전에 인증 스타터를 실제로 빌드한다(aind#78 검토)."""
     release = (ROOT / "scripts/release.sh").read_text()
     build = release.index("AIND_AUTH_BUILD=1 uv run pytest")
-    assert build < release.index("gh release create")
+    assert build < release.index("scripts/release_tag.sh")
     assert "|| true" not in release[build:].splitlines()[0]

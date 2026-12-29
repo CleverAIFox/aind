@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# just release <버전>: 템플릿 새 버전 공개(ADR-0010). aind에만 있다. 인자: 주.부.수
+# just release <버전>: 템플릿 새 버전 공개(ADR-0010, ADR-0025). aind에만 있다. 인자: 주.부.수 또는 주.부.수-rc.번호
 # 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 인증 스타터 실제 빌드 → 하위 저장소 갱신 예행연습 → 태그 + GitHub Release
-# → Renovate 실행 지켜보기 → 하위 저장소 갱신 PR 병합 대기 → 로컬 just sync → 결과표 하나.
+# (시험판 rc는 여기서 끝난다) → Renovate 실행 지켜보기 → 하위 저장소 갱신 PR 병합 대기 → 로컬 just sync → 결과표 하나.
 # 예행연습이 어긋나면(충돌, 닫힌 PR의 renovate 브랜치 등) 태그를 붙이지 않는다. 저장소 목록은 repos.txt.
 set -euo pipefail
-if [[ ! "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-    echo "버전은 주.부.수 형식으로 적습니다. 예: 0.2.0"
+if [[ ! "${1:-}" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$ ]]; then
+    echo "버전은 주.부.수 또는 주.부.수-rc.번호 형식으로 적습니다. 예: 0.2.0, 0.2.0-rc.1"
     exit 1
 fi
 # 릴리스 전 점검(보여 주기만 한다). 고칠 것이 있으면 Ctrl-C로 멈추고 고친 뒤 다시 실행한다.
@@ -26,8 +26,13 @@ fi
 AIND_AUTH_BUILD=1 uv run pytest -q tests/test_auth.py -k builds_and_passes
 python3 scripts/release_relay.py rehearse
 sha=$(git rev-parse HEAD)
-gh release create "v$1" --target "$sha" --title "v$1" --generate-notes
+# 설명 있는 태그를 만들어 올리고 그 태그로 Release를 낸다. 이미 있는 태그면 멈춘다(ADR-0025).
+bash scripts/release_tag.sh "$1" "$sha"
 git fetch --tags
+if [[ "$1" == *-rc.* ]]; then
+    echo "시험판 v$1 을 냈습니다. 하위 저장소에는 퍼뜨리지 않습니다."
+    exit 0
+fi
 # Renovate는 main에서 수동 실행으로 부른다(AIND-Bot 키가 main 전용 environment에 있다, ADR-0017).
 # 부른 뒤의 수동 실행 가운데 main 커밋이 태그와 같은 것을 이번 실행으로 본다.
 since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
