@@ -44,8 +44,11 @@ def fake_gh(monkeypatch: pytest.MonkeyPatch):
     return answers
 
 
-def test_only_threes_count_and_owner_only(fake_gh) -> None:
+def test_only_threes_count_and_owner_only(
+    fake_gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
     """세 번 넘은 것만 후보다. 주인이 아닌 사람의 실행은 세지 않는다."""
+    monkeypatch.setattr(proposals, "PREVENTED", tmp_path / "none.json")
     reopen = [
         {
             "event": "reopened",
@@ -176,42 +179,207 @@ def test_transcript_counts_commands_and_hooks(tmp_path: Path) -> None:
     start = datetime.now(UTC) - timedelta(days=60)
     used, hooks, first = unused.read_log([log], start)
     assert set(used) == {"check", "ship"}
-    assert hooks["ruff check"] == {"Passed": 2, "Failed": 0}
+    assert (hooks["ruff check"]["Passed"], hooks["ruff check"]["Failed"]) == (2, 0)
     assert hooks["trim trailing whitespace"]["Failed"] == 1
     assert first is not None
+
+
+def long_log(tmp_path: Path, lines: list[str]) -> None:
+    """61일 전부터의 대화 기록(기록이 60일보다 길다)."""
+    log = tmp_path / "p" / "s.jsonl"
+    log.parent.mkdir(exist_ok=True)
+    old = entry("just check", days_ago=61)
+    log.write_text("\n".join([old, *lines]) + "\n", "utf-8")
+
+
+OLD = datetime.now(UTC) - timedelta(days=200)
+
+
+def source(justfile: str, scripts: dict[str, str] | None = None, born=None):
+    """가짜 저장소: 모든 줄이 ``born``(기본 200일 전)에 생겼다."""
+    n = justfile.count("\n") + 2
+    return unused.Source(justfile, {k: born or OLD for k in range(1, n)}, scripts or {})
+
+
+def no_skills(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(unused, "skills_without_trials", lambda repo: [])
 
 
 def test_unused_list_skips_safety(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     """안 쓴 버튼, 안 걸린 훅, 시험 없는 스킬이 나오고, 안전장치는 나오지 않는다."""
-    log = tmp_path / "p" / "s.jsonl"
-    log.parent.mkdir()
-    log.write_text(
-        "\n".join(
-            [
-                entry("just check"),
-                entry(
-                    result="ruff check....Passed\nDetect hardcoded secrets....Passed"
-                ),
-            ]
-        )
-        + "\n",
-        "utf-8",
+    long_log(
+        tmp_path,
+        [
+            entry("just check"),
+            entry(result="ruff check....Passed\nDetect hardcoded secrets....Passed"),
+        ],
     )
     monkeypatch.setenv("AIND_TRANSCRIPTS", str(tmp_path))
-    monkeypatch.setattr(
-        unused, "recipes", lambda repo: {"check", "release", "set", "secret"}
-    )
+    monkeypatch.setattr(unused, "KEEP", tmp_path / "keep.txt")
+    jf = "set x\ncheck:\n    a\nrelease:\n    b\nsecret:\n    c\n"
+    monkeypatch.setattr(unused, "fetch", lambda repo: source(jf))
     monkeypatch.setattr(unused, "skills_without_trials", lambda repo: ["helper"])
+    monkeypatch.setattr(unused, "skill_born", lambda repo, skill: OLD)
     found = unused.find(60, ["o/r"])
     text = "\n".join(found.items)
     assert "`just release`" in text and "`just check`" not in text
     assert "`just set`" not in unused.markdown(found)  # 지시어는 레시피가 아니다
     assert "`just secret`" not in text  # 안전장치
-    assert "`ruff check`" in text and "hardcoded secrets" not in text
+    assert "hardcoded secrets" not in text
     assert "스킬 `helper`(r)" in text
-    assert any("일치뿐이다" in n for n in found.notes)
+    assert not any("일치뿐이다" in n for n in found.notes)
+
+
+def test_short_log_proposes_no_buttons_or_hooks(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """기록이 60일보다 짧으면 버튼과 훅은 제안하지 않는다(aind#177)."""
+    log = tmp_path / "p" / "s.jsonl"
+    log.parent.mkdir()
+    log.write_text(entry(result="ruff check....Passed", days_ago=5) + "\n", "utf-8")
+    monkeypatch.setenv("AIND_TRANSCRIPTS", str(tmp_path))
+    monkeypatch.setattr(unused, "fetch", lambda repo: source("release:\n    b\n"))
+    no_skills(monkeypatch)
+    found = unused.find(60, ["o/r"])
+    assert found.items == []
+    assert any("버튼과 훅은 제안하지 않았다" in n for n in found.notes)
+
+
+def test_called_buttons_count_as_used(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """스크립트나 다른 레시피가 부르는 버튼, 같은 스크립트를 부르는 버튼은 쓴 것이다."""
+    long_log(tmp_path, [])
+    monkeypatch.setenv("AIND_TRANSCRIPTS", str(tmp_path))
+    monkeypatch.setattr(unused, "KEEP", tmp_path / "keep.txt")
+    jf = (
+        "setup:\n    a\n"
+        "release-check:\n    python3 scripts/release_check.py\n"
+        "prep:\n    b\n"
+        "all: prep\n    just lint\n"
+        "lint:\n    c\n"
+        "lonely:\n    python3 scripts/lonely.py\n"
+    )
+    scripts = {
+        "new_repo.sh": "just setup\n",
+        "release.sh": "python3 scripts/release_check.py || true\n",
+    }
+    monkeypatch.setattr(unused, "fetch", lambda repo: source(jf, scripts))
+    no_skills(monkeypatch)
+    text = "\n".join(unused.find(60, ["o/r"]).items)
+    for name in ("setup", "release-check", "prep", "lint"):
+        assert f"`just {name}`" not in text, name
+    assert "`just lonely`" in text and "`just all`" in text
+
+
+def test_young_and_kept_are_not_proposed(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """생긴 지 60일 안 된 버튼·스킬·훅과, 까닭을 적어 둔 버튼은 제안하지 않는다."""
+    long_log(tmp_path, [entry(result="new hook....Passed", days_ago=3)])
+    monkeypatch.setenv("AIND_TRANSCRIPTS", str(tmp_path))
+    keep = tmp_path / "keep.txt"
+    keep.write_text("# 주석\nagent-key 키를 바꿀 때만 쓴다\n", "utf-8")
+    monkeypatch.setattr(unused, "KEEP", keep)
+    young = datetime.now(UTC) - timedelta(days=3)
+    jf = "agent-key:\n    a\nfresh:\n    b\nstale:\n    c\n"
+    src = source(jf)
+    src.born[3] = young  # fresh의 머리 줄
+    monkeypatch.setattr(unused, "fetch", lambda repo: src)
+    monkeypatch.setattr(unused, "skills_without_trials", lambda repo: ["new"])
+    monkeypatch.setattr(unused, "skill_born", lambda repo, skill: young)
+    found = unused.find(60, ["o/r"])
+    text = "\n".join(found.items)
+    assert "`just stale`" in text
+    assert "`just agent-key`" not in text and "`just fresh`" not in text
+    assert "new hook" not in text and "스킬 `new`" not in text
+    assert unused.keep() == {"agent-key": "키를 바꿀 때만 쓴다"}
+
+
+def reopen_events(days_ago: int, n: int = 3) -> list[dict]:
+    """issue-checklist가 다시 연 이벤트 n개."""
+    return [
+        {
+            "event": "reopened",
+            "actor": {"login": "github-actions[bot]"},
+            "created_at": now(days_ago),
+            "issue": {"html_url": f"https://x/issues/{days_ago}-{k}"},
+        }
+        for k in range(n)
+    ]
+
+
+def test_prevented_mistake_counts_only_after_guard(
+    fake_gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """막는 장치가 들어온 뒤에 다시 난 것만 센다. 장치가 없는 저장소는 갱신 대기다."""
+    reg = tmp_path / "prevented.json"
+    reg.write_text(
+        json.dumps(
+            [
+                {
+                    "key": "issue-reopened",
+                    "by": ["x#1"],
+                    "merged": now(10),
+                    "paths": ["scripts/closes.py"],
+                }
+            ]
+        ),
+        "utf-8",
+    )
+    monkeypatch.setattr(proposals, "PREVENTED", reg)
+    monkeypatch.setattr(proposals, "WAITING", [])
+    guarded = [{"commit": {"committer": {"date": now(4)}}}]
+    fake_gh += [
+        ("repos/o/a/commits?path=", guarded),
+        ("repos/o/a/issues/events", reopen_events(6) + reopen_events(2, 2)),
+        ("repos/o/b/issues/events", reopen_events(1, 5)),
+    ]
+    got = {s.key: s.count for s in proposals.collect(["o/a", "o/b"], 30)}
+    assert "issue-reopened" not in got  # 장치 뒤로는 2건뿐, b는 장치가 없다
+    assert proposals.WAITING == [
+        "o/b: issue-reopened를 막는 장치가 아직 없다(갱신 대기)"
+    ]
+    fake_gh.insert(0, ("repos/o/a/issues/events", reopen_events(2, 3)))
+    got = {s.key: s.count for s in proposals.collect(["o/a"], 30)}
+    assert got.get("issue-reopened") == 3
+
+
+def pr(n: int, title: str, cause: str | None) -> dict:
+    """병합된 PR. ``cause``가 있으면 「계기가 된 실패」 칸에 실패 기록을 링크한다."""
+    note = (
+        f"[실패](https://github.com/CleverAIFox/vault/blob/main/50-incidents/{cause}.md)"
+        if cause
+        else "없음: 새 기능"
+    )
+    return {
+        "title": title,
+        "url": f"https://x/pull/{n}",
+        "mergedAt": now(1),
+        "author": {"login": "CleverAIFox"},
+        "body": f"## 근거\n\nx\n\n## 계기가 된 실패\n\n{note}\n\n## 다음\n\n없음",
+    }
+
+
+def test_fixes_group_by_cause_not_scope(
+    fake_gh, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """같은 범위라도 원인이 다르면 묶지 않고, 원인이 같으면 범위가 달라도 묶는다."""
+    monkeypatch.setattr(proposals, "PREVENTED", tmp_path / "none.json")
+    prs = [
+        pr(1, "fix(api): 답이 사라짐", None),
+        pr(2, "fix(api): 진행 표시", "a"),
+        pr(3, "fix(api): 오류 원문", "b"),
+        pr(4, "fix(ui): x", "c"),
+        pr(5, "fix: y", "c"),
+        pr(6, "fix(db)!: z", "c"),
+        pr(7, "feat(ui): 기능", "c"),
+    ]
+    fake_gh += [("pr list", prs)]
+    got = {s.key: s.count for s in proposals.collect(["o/r"], 7)}
+    assert got == {"cause:50-incidents/c.md": 3}
 
 
 def test_recipe_parse_skips_keywords() -> None:

@@ -1,0 +1,9 @@
+[
+  {
+    "key": "issue-reopened",
+    "why": "칸을 비운 채 닫은 이슈를 막는 장치: ship이 PR 전에 빈 칸을 막고(aind#161) just close가 닫기 전에 막는다(aind#167)",
+    "by": ["CleverAIFox/aind#161", "CleverAIFox/aind#167"],
+    "merged": "2026-12-28T10:02:28Z",
+    "paths": ["scripts/closes.py", "template/scripts/closes.py"]
+  }
+]
