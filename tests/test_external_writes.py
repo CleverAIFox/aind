@@ -41,6 +41,7 @@ def test_off_adds_only_common_tools(tmp_path: Path, kind: str) -> None:
     dst = render(tmp_path / kind, kind=kind, languages=[])
     assert not (dst / "scripts/crash_test.py").exists()
     assert not (dst / "docs/guides/external-writes.md").exists()
+    assert "## 밖에 쓰고 지우기" not in (dst / "AGENTS.md").read_text()
     assert not (dst / ".github/workflows/crash.yml").exists()
     assert "check-crash" not in (dst / "justfile").read_text()
     assert (dst / "scripts/scratch.py").is_file()
@@ -53,6 +54,12 @@ def test_off_adds_only_common_tools(tmp_path: Path, kind: str) -> None:
 def test_on_adds_harness_guide_and_ci(on: Path) -> None:
     assert (on / "scripts/crash_test.py").is_file()
     assert (on / "docs/guides/external-writes.md").is_file()
+    agents = (on / "AGENTS.md").read_text()
+    assert "## 밖에 쓰고 지우기" in agents
+    assert "한 번 더 묻는다" in agents
+    guide = (on / "docs/guides/external-writes.md").read_text()
+    assert "「없다」는 답도 그 순간의 답이다" in guide
+    assert "### 뒤늦게 도착한 커밋" in guide
     ci = yaml.safe_load((on / ".github/workflows/crash.yml").read_text())
     assert "crash_test.py --all tests/crash" in str(ci)
     just = (on / "justfile").read_text()

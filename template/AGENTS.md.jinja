@@ -92,6 +92,15 @@
 - 계정 번호(허용 목록)는 개인정보라 파일에 쓰지 않는다. `just auth allow`로 DB에 넣는다.
 - 서버 간 JWT는 브라우저 응답과 큐 메시지에 싣지 않는다. 안내는 [docs/guides/auth.md](docs/guides/auth.md)다.
 {%- endif %}
+{%- if external_writes %}
+
+## 밖에 쓰고 지우기
+
+- 저장소 밖(클라우드, 다른 디스크, 외부 서비스)에 쓰거나 지우는 일은 [docs/guides/external-writes.md](docs/guides/external-writes.md)의 규칙을 따른다(aind ADR-0022).
+- 저장됐는지 모르면 실패로 단정하지 않고 먼저 묻는다. 「없다」도 그 순간의 답이라, 결과를 모르는 시도가 있었으면 거절을 받은 뒤 한 번 더 묻는다. 묻지 못하면 「아직 모름」으로 둔다.
+- 원본 삭제는 백업과 대조가 끝난 맨 끝에 한다. 지운 뒤 숨은 파일까지 다시 세어 0이어야 완료다.
+- 그 일을 바꾸는 PR은 설계 표를 채우고 `tests/crash/`의 강제 종료 시험을 더한다.
+{%- endif %}
 {%- if data_model %}
 
 ## 데이터 모델
