@@ -1,0 +1,66 @@
+/*
+ * 로그인 버튼(aind#78). 제공자 규정대로 하고 여우 테마를 읽지 않는다.
+ * 구글: https://developers.google.com/identity/branding-guidelines (밝은 테마: 채움 #FFFFFF,
+ *   테두리 #747775 1px, 글자 #1F1F1F / 어두운 테마: 채움 #131314, 테두리 #8E918F, 글자 #E3E3E3,
+ *   글꼴 Google Sans Medium 14/20, 왼쪽 12px · 로고 뒤 10px · 글자 뒤 12px)
+ * 카카오: https://developers.kakao.com/docs/ko/kakaologin/design-guide (컨테이너 #FEE500,
+ *   심볼 #000000, 레이블 #000000 85%, radius 12px). 어두운 화면 규정은 문서에 없다(확인 필요).
+ */
+.auth-google,
+.auth-kakao {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 100%;
+	min-height: 44px;
+	cursor: pointer;
+}
+
+.auth-google {
+	gap: 10px;
+	padding: 0 12px;
+	border: 1px solid #747775;
+	border-radius: 4px;
+	background: #ffffff;
+	color: #1f1f1f;
+	font-family: "Google Sans", Roboto, Arial, sans-serif;
+	font-weight: 500;
+	font-size: 14px;
+	line-height: 20px;
+}
+
+@media (prefers-color-scheme: dark) {
+	.auth-google {
+		border-color: #8e918f;
+		background: #131314;
+		color: #e3e3e3;
+	}
+}
+
+.auth-google svg {
+	width: 20px;
+	height: 20px;
+	flex: none;
+}
+
+.auth-kakao {
+	gap: 8px;
+	padding: 0 14px;
+	border: 0;
+	border-radius: 12px;
+	background: #fee500;
+	color: rgb(0 0 0 / 85%);
+	font-size: 15px;
+}
+
+.auth-kakao img {
+	width: 18px;
+	height: 18px;
+	flex: none;
+}
+
+.auth-google:focus-visible,
+.auth-kakao:focus-visible {
+	outline: 2px solid var(--ring, #2563eb);
+	outline-offset: 2px;
+}

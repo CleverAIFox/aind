@@ -1,0 +1,60 @@
+{%- set P = project_name | upper | replace('-', '_') -%}
+# 인증 스타터 설정(aind#78, ADR-0012). 이 파일은 저장소가 소유한다(템플릿 갱신 때 덮지 않는다).
+# 비밀값은 secrets.txt의 이름으로 키체인에 넣고(just secret set) just secret run이 환경 변수로 넘긴다.
+# 비밀이 아닌 값(클라이언트 ID, 공개 키, 주소)은 환경 변수나 .env에 둔다.
+# 로그인을 끄는 값은 없다. 개발 환경에도 두지 않는다(aind#78).
+spring:
+  datasource:
+    url: ${ {{- P }}_DB_URL:jdbc:postgresql://localhost:5432/{{ project_name }}}
+    username: ${ {{- P }}_DB_USER}
+    password: ${ {{- P }}_DB_PASSWORD}
+  data:
+    redis:
+      host: ${ {{- P }}_REDIS_HOST:localhost}
+      port: ${ {{- P }}_REDIS_PORT:6379}
+  session:
+    timeout: ${auth.idle-timeout}
+  security:
+    oauth2:
+      client:
+        registration:
+          google:
+            client-id: ${ {{- P }}_GOOGLE_CLIENT_ID}
+            client-secret: ${ {{- P }}_GOOGLE_CLIENT_SECRET}
+            scope: [openid, profile]
+          kakao:
+            provider: kakao
+            client-id: ${ {{- P }}_KAKAO_CLIENT_ID}
+            client-secret: ${ {{- P }}_KAKAO_CLIENT_SECRET}
+            client-authentication-method: client_secret_post
+            authorization-grant-type: authorization_code
+            redirect-uri: "{baseUrl}/login/oauth2/code/{registrationId}"
+            scope: [profile_nickname]
+        provider:
+          # 카카오 로그인 REST API(https://developers.kakao.com/docs/ko/kakaologin/rest-api)
+          kakao:
+            authorization-uri: https://kauth.kakao.com/oauth/authorize
+            token-uri: https://kauth.kakao.com/oauth/token
+            user-info-uri: https://kapi.kakao.com/v2/user/me
+            user-name-attribute: id
+
+server:
+  servlet:
+    session:
+      timeout: ${auth.idle-timeout}
+      # 세션 쿠키의 속성(HttpOnly, Secure, SameSite=Lax)은 코드(SecurityConfig.sessionCookie)에 있다.
+
+auth:
+  # 사용자 결정(2026-12-28): 아무것도 안 하면 30분, 무엇을 하든 8시간 뒤 다시 로그인
+  idle-timeout: 30m
+  absolute-timeout: 8h
+  terms:
+    version: ${ {{- P }}_TERMS_VERSION:1}
+    url: ${ {{- P }}_TERMS_URL:/terms.html}
+  jwt:
+    issuer: {{ project_name }}-web
+    audience: {{ project_name }}-api
+    lifetime: 5m
+    key-id: ${ {{- P }}_JWT_KEY_ID:k1}
+    private-key: ${ {{- P }}_JWT_PRIVATE_KEY}
+    public-key: ${ {{- P }}_JWT_PUBLIC_KEY}

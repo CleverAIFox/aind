@@ -85,6 +85,14 @@ ship msg evidence="":
 skill-trial *args:
     python3 scripts/skill_trial.py "$@"
 
+{% if auth -%}
+# 계정 번호는 개인정보라 파일에 쓰지 않고 DB 표에 둔다(aind#78). DB 아이디와 비밀번호는 키체인에서 넘긴다
+# 들어올 사람(허용 목록): just auth allow <google|kakao> <번호> / just auth deny <제공자> <번호> / just auth list
+[group('가끔')]
+auth *args:
+    python3 scripts/keychain.py run {% if java_dir == '.' %}./gradlew{% else %}./{{ java_dir }}/gradlew -p {{ java_dir }}{% endif %} -q authCli --args="$*"
+
+{% endif -%}
 # 예: just close 12 "#15에서 끝냄". 칸마다 상태(했다 #PR 등)가 없으면 닫지 않는다
 # 이슈를 손으로 닫고, issue-checklist가 다시 열지 않았는지 실제 상태를 읽어 보인다
 [group('가끔')]

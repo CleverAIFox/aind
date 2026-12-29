@@ -1,0 +1,92 @@
+# 인증 스타터
+
+구글·카카오로 로그인하고, 허락한 사람만 들어온다(aind#78, ADR-0012). 브라우저에는 세션 쿠키만 간다. 서버끼리는 몇 분짜리 JWT로 「이 사람이 요청했다」를 전한다.
+
+## 무엇이 있나
+
+| 무엇 | 어디 | 누구 것 |
+| --- | --- | --- |
+| 로그인, 허용 목록, 세션, 로그아웃, 기록, 약관 동의, 서버 간 JWT | `src/main/java/app/auth/` | 템플릿(갱신 때 바뀐다) |
+| 인증 표(`auth_`로 시작, 기록 표 `auth_schema_history`) | `src/main/resources/auth/db/` | 템플릿 |
+| 시험(Testcontainers, CI는 서비스 컨테이너) | `src/test/java/app/auth/` | 템플릿 |
+| 로그인·약관 화면 | 화면 폴더의 `src/auth/` | 템플릿 |
+| `build.gradle.kts`, `settings.gradle.kts`, `application.yaml`, `app/Application.java` | Java 폴더 | 저장소(갱신 때 덮지 않는다) |
+
+정해진 것(사용자 결정 2026-12-28):
+- 허용 목록은 DB 표에 둔다. 계정 번호는 개인정보라 파일에 쓰지 않는다.
+- 세션은 아무것도 안 하면 30분 뒤 끊고, 무엇을 하든 8시간 뒤에는 다시 로그인한다.
+- 약관 동의 기록은 첫 판에 넣었다.
+- 시험은 로컬에서 Testcontainers, CI에서 서비스 컨테이너를 쓴다.
+- 로그인을 끄는 설정은 개발 환경에도 두지 않는다.
+
+## 처음 한 번
+
+1. **제공자 앱 등록**
+   - 구글: Google Cloud 콘솔에서 OAuth 클라이언트(웹)를 만든다. 리디렉션 URI는 `http://localhost:8080/login/oauth2/code/google`이다. 구글은 시험용 `localhost`를 허용한다([공식 문서](https://developers.google.com/identity/protocols/oauth2/web-server)).
+   - 카카오: 카카오 디벨로퍼스에서 앱을 만들고 카카오 로그인을 켠다. 리디렉션 URI는 `http://localhost:8080/login/oauth2/code/kakao`이고, 동의 항목은 닉네임(`profile_nickname`)이다.
+     - 카카오가 `localhost`를 받는지는 공식 문서에 없다(확인 필요). 받지 않으면 그동안 구글만 쓴다(사용자 결정).
+2. **비밀값 넣기:** `secrets.txt`의 이름으로 `just secret set <이름>`을 한다. 대상은 DB 아이디·비밀번호, 두 제공자의 클라이언트 보안 비밀, JWT 서명 키다.
+3. **비밀이 아닌 값:** 환경 변수나 `.env`에 둔다.
+   - `<저장소>_GOOGLE_CLIENT_ID`
+   - `<저장소>_KAKAO_CLIENT_ID`
+   - `<저장소>_JWT_PUBLIC_KEY`
+   - 이름은 `application.yaml`을 본다.
+4. **키 만들기(ES256):** 비밀 키는 화면에 찍지 않고 클립보드로 넘긴다.
+
+   ```sh
+   openssl ecparam -name prime256v1 -genkey -noout -out .tmp/jwt.pem
+   openssl pkcs8 -topk8 -nocrypt -in .tmp/jwt.pem -outform DER | base64 | tr -d '\n' | pbcopy
+   just secret set <저장소>-jwt-private-key   # 붙여 넣는다
+   openssl ec -in .tmp/jwt.pem -pubout -outform DER | base64 | tr -d '\n'   # 공개 키: <저장소>_JWT_PUBLIC_KEY
+   rm .tmp/jwt.pem
+   ```
+
+   키를 바꿀 때는 `<저장소>_JWT_KEY_ID`(기본 `k1`)도 바꾼다.
+5. **카카오 심볼:** 카카오 로그인 디자인 가이드의 공식 리소스에서 심볼을 받아 화면 폴더의 `public/auth/kakao-symbol.svg`에 둔다. 심볼의 모양과 색은 바꾸지 않는다.
+6. **들어올 사람:** `just auth allow google <번호>` 또는 `just auth allow kakao <번호>`로 넣는다.
+   - 번호는 그 사람이 로그인을 한 번 시도한 뒤 기록 표 `auth_event`의 `denied` 줄에서 본다.
+   - 빼기는 `just auth deny`, 보기는 `just auth list`다.
+
+## 화면 붙이기
+
+화면의 `App.tsx`를 `AuthGate`로 감싼다.
+
+```tsx
+import { AuthGate } from "./auth/AuthGate";
+import { logout } from "./auth/api";
+
+export default function App() {
+  return <AuthGate>{(user) => <Main user={user} onLogout={logout} />}</AuthGate>;
+}
+```
+
+- 화면을 빌드하면(`pnpm run build`) Spring Boot가 같은 주소(`http://localhost:8080`)로 내보낸다.
+- `/api/`는 로그인과 약관 동의를 마친 요청만 받는다. 로그인 전에는 401, 동의 전에는 403 `terms_required`다.
+- 화면의 검사는 안내일 뿐이다. 막는 것은 서버다.
+
+## 다른 서비스 부르기
+
+`ServiceTokens.interceptor()`를 RestClient에 붙이면 요청마다 JWT가 실린다.
+
+- 알고리즘은 ES256이고 수명은 5분 이하다. `kid`, `iss`, `aud`, `sub`(계정 번호)를 넣는다.
+- 받는 쪽(FastAPI 등)은 공개 키로 서명을 검증하고, `iss`, `aud`, `exp`를 확인한다. 이 연결은 그 저장소의 몫이다.
+- JWT는 브라우저 응답과 큐 메시지에 싣지 않는다.
+
+## 시험이 보는 것
+
+`./gradlew build`가 돈다(로컬은 Docker로 PostgreSQL·Redis를 띄운다).
+
+- 허용 목록에 없는 계정은 거절되고 기록된다.
+- 세션 없는 모든 주소는 401이나 로그인 화면이다.
+- 브라우저 응답에 JWT가 없다.
+- 로그인을 끄는 설정이 없다.
+- 로그아웃한 쿠키로는 못 들어온다.
+- 세션 쿠키는 `HttpOnly`, `Secure`, `SameSite=Lax`다.
+- 제공자로 보내는 요청에 `state`와 PKCE가 붙고, 바뀐 `state`는 실패한다.
+- 30분·8시간 만료가 지켜진다.
+- 약관 동의 전에는 API가 막힌다.
+- JWT는 ES256이고 5분 이하다.
+
+ASVS 5.0.0 후보 가운데 V3.3.1·V3.3.2·V3.3.4·V7.4.1·V10.1.2·V10.2.1을 다룬다.
+
+뒤로 미룬 것(설계안): 시도 제한, 기록 보는 화면, JWT 키 교체 절차, 본인 정보 검사, 나머지 ASVS 후보.

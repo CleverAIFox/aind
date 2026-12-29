@@ -8,6 +8,30 @@ permissions:
 jobs:
   java:
     runs-on: ubuntu-latest
+{%- if auth %}
+    # 인증 스타터의 시험은 CI에서 서비스 컨테이너를 쓴다(로컬은 Testcontainers, aind#78).
+    services:
+      postgres:
+        image: postgres:18-alpine
+        env:
+          POSTGRES_USER: auth
+          POSTGRES_PASSWORD: auth-test-only
+          POSTGRES_DB: auth
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U auth" --health-interval 5s --health-timeout 5s --health-retries 10
+      redis:
+        image: redis:8-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 5s --health-retries 10
+    env:
+      AUTH_TEST_DB_URL: jdbc:postgresql://localhost:5432/auth
+      AUTH_TEST_DB_USER: auth
+      AUTH_TEST_DB_PASSWORD: auth-test-only
+      AUTH_TEST_REDIS_HOST: localhost
+      AUTH_TEST_REDIS_PORT: "6379"
+{%- endif %}
     defaults:
       run:
         working-directory: {{ java_dir }}

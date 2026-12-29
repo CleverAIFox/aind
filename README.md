@@ -112,6 +112,7 @@ Mend 무료 앱은 큐가 느려(무료는 동시 작업 1개, 정기 확인 약
 | Java | `java` 선택 | Spotless·Error Prone·시험(CI, Gradle) |
 | Node | `node` 선택 | Biome(훅·CI), tsc·시험(CI). 화면 기본: 여우 테마(`src/fox-theme.css`, brand에서 생성), 글자 대비 훅(`scripts/theme_contrast.py`), `just ui-init`(shadcn/ui 공식 CLI, Base UI·Luma, Pretendard, ADR-0020) |
 | 데이터 모델 | `data_model=true`(기본 끔, `kind=code`) | 표를 만들기 전에 모델을 쓰고 승인받는 순서(ADR-0021): 안내 `docs/guides/data-model.md`(개념 → 논리 → 물리 → 사용자 승인 → 마이그레이션 → 코드, 표마다 네 물음), 양식 `docs/db/model.md`(갱신 때 덮지 않음), 훅 `db-model`(`scripts/db_model.py`, sqlglot). 모델 없는 마이그레이션, 표·컬럼·기본 키·외래 키 불일치, 기본 키 없는 표, 빈 「한 행은」, 읽지 못한 SQL을 막는다. SQLite·PostgreSQL·오라클에서 시험했다 |
+| 인증 | `auth=true`(기본 끔, `kind=code`, java·node 층 필요) | 인증 스타터 첫 판(aind#78, ADR-0012): Spring Boot BFF(구글·카카오 로그인, (제공자, 번호)로 계정 구분, DB 허용 목록과 `just auth allow\|deny\|list`, Redis 세션 30분·8시간, 로그아웃 무효화, 세션 쿠키 HttpOnly·Secure·SameSite=Lax, state·PKCE, 로그인 기록, 약관 판·동의 기록, 서버 간 ES256 JWT 5분), 로그인·약관 카드 화면(`src/auth/`, 제공자 규정의 버튼), Testcontainers 시험(CI는 서비스 컨테이너), 안내 `docs/guides/auth.md` |
 | 판정 | `judge=true`(기본 끔) | LLM 판정 틀(ADR-0018, ADR-0019): 판정 설계 묶음(`judge/tasks/<과제>/`), 러너 `scripts/judge.py`와 `just judge check\|exam\|run`. 판정자는 하나, 바깥 정답 시험(연습·잠근 최종·비교 대상 둘·미리 정한 기준)에 통과해야 판정한다. 인용 검증, 입력 지문 캐시, 호출 상한, PROV 기록. 예시 과제는 가짜 판정자로 돈다 |
 
 ### 파일 소유

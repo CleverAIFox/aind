@@ -1,0 +1,53 @@
+// 인증 스타터(aind#78, ADR-0012): Spring Boot BFF. 이 파일은 저장소가 소유한다(템플릿 갱신 때 덮지 않는다).
+// 판은 Renovate가 올린다. 형식은 Spotless(google-java-format), 정적 분석은 Error Prone(컴파일 중).
+import net.ltgt.gradle.errorprone.errorprone
+
+plugins {
+    java
+    id("org.springframework.boot") version "4.2.1"
+    id("io.spring.dependency-management") version "1.1.7"
+    id("com.diffplug.spotless") version "8.12.0"
+    id("net.ltgt.errorprone") version "5.2.0"
+}
+
+java { toolchain { languageVersion = JavaLanguageVersion.of(25) } }
+
+repositories { mavenCentral() }
+
+dependencies {
+    implementation("org.springframework.boot:spring-boot-starter-webmvc")
+    implementation("org.springframework.boot:spring-boot-starter-security-oauth2-client")
+    implementation("org.springframework.boot:spring-boot-starter-jdbc")
+    implementation("org.springframework.boot:spring-boot-starter-session-data-redis")
+    implementation("org.flywaydb:flyway-core:13.15.0")
+    implementation("org.flywaydb:flyway-database-postgresql:13.15.0")
+    runtimeOnly("org.postgresql:postgresql")
+    testImplementation("org.springframework.boot:spring-boot-starter-webmvc-test")
+    testImplementation("org.springframework.boot:spring-boot-starter-security-test")
+    testImplementation("org.springframework.boot:spring-boot-testcontainers")
+    testImplementation("org.testcontainers:testcontainers-postgresql:2.0.5")
+    testImplementation("org.testcontainers:testcontainers-junit-jupiter:2.0.5")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    errorprone("com.google.errorprone:error_prone_core:2.54.0")
+}
+
+tasks.withType<JavaCompile>().configureEach {
+    options.compilerArgs.add("-parameters")
+    options.errorprone.disableWarningsInGeneratedCode = true
+}
+
+tasks.test { useJUnitPlatform() }
+
+spotless { java { googleJavaFormat() } }
+
+// 허용 목록 버튼(just auth allow|deny|list). 웹 서버를 띄우지 않고 DB만 쓴다.
+tasks.register<JavaExec>("authCli") {
+    group = "auth"
+    description = "허용 목록을 보고 바꾼다: allow <제공자> <번호> | deny <제공자> <번호> | list"
+    classpath = sourceSets["main"].runtimeClasspath
+    mainClass = "app.auth.AuthCli"
+}
+
+// 화면({{ node_dir }})의 빌드 결과(dist)를 같은 주소로 내보낸다. 화면을 먼저 빌드한다(pnpm run build).
+{%- set up = '' if java_dir == '.' else ('../' * (java_dir.strip('/').split('/') | length)) %}
+tasks.processResources { from("{{ up }}{{ node_dir }}/dist") { into("static") } }

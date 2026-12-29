@@ -15,6 +15,11 @@ _skip_if_exists:
   - .gitignore
   - schema.yaml
   - docs/db/model.md
+  # 인증 스타터(auth): 저장소가 고쳐 쓰는 바탕 파일. 인증 코드(app/auth/)와 그 표는 템플릿이 소유한다.
+  - "**/build.gradle.kts"
+  - "**/settings.gradle.kts"
+  - "**/src/main/resources/application.yaml"
+  - "**/src/main/java/app/Application.java"
   - secrets.txt
 
 project_name:
@@ -76,6 +81,16 @@ data_model:
   help: 데이터 모델 층(aind#173). 모델링 안내, docs/db/model.md 양식, 모델과 마이그레이션을 견주는 검사를 둔다
   default: false
   when: "{{ kind == 'code' }}"
+
+auth:
+  type: bool
+  help: 인증 스타터(aind#78, ADR-0012). 구글·카카오 로그인, 허용 목록, Redis 세션, 서버 간 JWT. java·node 층이 함께 있어야 한다
+  default: false
+  when: "{{ kind == 'code' }}"
+  validator: >-
+    {% if auth and not ('java' in languages and 'node' in languages) %}
+    인증 스타터는 java·node 층이 있어야 한다. languages에 java와 node도 켠다(몰래 켜지 않는다).
+    {% endif %}
 
 judge:
   type: bool

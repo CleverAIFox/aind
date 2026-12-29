@@ -1,0 +1,153 @@
+"""인증 스타터(aind#78): copier 질문, 생성되는 파일, 실제 빌드.
+
+실제 Gradle 빌드와 시험(Docker로 PostgreSQL·Redis)은 오래 걸려
+`AIND_AUTH_BUILD=1`일 때만 돈다.
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+import yaml
+from copier import run_copy
+
+ROOT = Path(__file__).resolve().parents[1]
+AUTH_JAVA = "src/main/java/app/auth"
+
+
+def render(dst: Path, **data: object) -> Path:
+    """템플릿을 dst에 생성한다."""
+    answers = {
+        "project_name": "demo",
+        "description": "시험용 저장소",
+        "kind": "code",
+        **data,
+    }
+    run_copy(str(ROOT), dst, data=answers, defaults=True, vcs_ref="HEAD", quiet=True)
+    return dst
+
+
+@pytest.fixture(scope="module")
+def rendered(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    return render(
+        tmp_path_factory.mktemp("auth") / "demo",
+        languages=["java", "node"],
+        auth=True,
+    )
+
+
+def test_off_by_default(tmp_path: Path) -> None:
+    dst = render(tmp_path / "plain", languages=["java", "node"])
+    assert not (dst / AUTH_JAVA).exists()
+    assert not (dst / "src/auth").exists()
+    assert not (dst / "docs/guides/auth.md").exists()
+    just = (dst / "justfile").read_text()
+    assert "auth *args" not in just
+    assert '"$@"\n\n# 예: just close' in just  # 끈 칸이 앞뒤 줄을 붙이지 않는다
+    assert "jwt-private-key" not in (dst / "secrets.txt").read_text()
+    assert "services:" not in (dst / ".github/workflows/java.yml").read_text()
+
+
+@pytest.mark.parametrize("languages", [["java"], ["node"], ["python"]])
+def test_refuses_without_java_and_node(tmp_path: Path, languages: list[str]) -> None:
+    with pytest.raises(ValueError, match="java·node"):
+        render(tmp_path / "x", languages=languages, auth=True)
+
+
+def test_on_renders_server_screen_and_guide(rendered: Path) -> None:
+    for name in [
+        "SecurityConfig",
+        "AllowlistUsers",
+        "SessionLimits",
+        "TermsGate",
+        "ServiceTokens",
+        "AuthCli",
+    ]:
+        assert (rendered / AUTH_JAVA / f"{name}.java").is_file()
+    assert (rendered / "src/main/resources/auth/db/V1__auth.sql").is_file()
+    assert (rendered / "src/test/java/app/auth/AuthFlowTests.java").is_file()
+    for name in ["AuthGate.tsx", "ProviderButtons.tsx", "api.ts", "providers.css"]:
+        assert (rendered / "src/auth" / name).is_file()
+    assert (rendered / "docs/guides/auth.md").is_file()
+    assert "## 인증" in (rendered / "AGENTS.md").read_text()
+    assert os.access(rendered / "gradlew", os.X_OK)
+
+
+def test_settings_use_project_names_and_no_secret_values(rendered: Path) -> None:
+    yaml = (rendered / "src/main/resources/application.yaml").read_text()
+    assert "${DEMO_DB_PASSWORD}" in yaml
+    assert "${DEMO_JWT_PRIVATE_KEY}" in yaml
+    assert "${DEMO_KAKAO_CLIENT_SECRET}" in yaml
+    assert "idle-timeout: 30m" in yaml
+    assert "absolute-timeout: 8h" in yaml
+    assert "jinja" not in yaml and "{{" not in yaml
+    secrets = (rendered / "secrets.txt").read_text()
+    for name in [
+        "db-password",
+        "google-client-secret",
+        "kakao-client-secret",
+        "jwt-private-key",
+    ]:
+        assert f"\ndemo-{name} |" in secrets
+
+
+def test_cookie_flags_live_in_code(rendered: Path) -> None:
+    config = (rendered / AUTH_JAVA / "SecurityConfig.java").read_text()
+    for call in [
+        "setUseHttpOnlyCookie(true)",
+        "setUseSecureCookie(true)",
+        'setSameSite("Lax")',
+    ]:
+        assert call in config
+    assert "withPkce()" in config
+
+
+def test_ci_brings_database_and_redis(rendered: Path) -> None:
+    ci = (rendered / ".github/workflows/java.yml").read_text()
+    assert "postgres:" in ci and "redis:" in ci
+    assert "AUTH_TEST_DB_URL" in ci
+
+
+def test_auth_button_reads_keychain_from_root(rendered: Path) -> None:
+    just = (rendered / "justfile").read_text()
+    assert "auth *args:" in just
+    assert "python3 scripts/keychain.py run ./gradlew -q authCli" in just
+
+
+def test_subfolders_point_build_at_screen(tmp_path: Path) -> None:
+    dst = render(
+        tmp_path / "split",
+        languages=["java", "node"],
+        java_dir="apps/web",
+        node_dir="ui",
+        auth=True,
+    )
+    build = (dst / "apps/web/build.gradle.kts").read_text()
+    assert 'from("../../ui/dist")' in build
+    assert (dst / "ui/src/auth/AuthGate.tsx").is_file()
+    assert "./apps/web/gradlew -p apps/web" in (dst / "justfile").read_text()
+
+
+def test_owned_files_are_not_overwritten_on_update() -> None:
+    skip = yaml.safe_load((ROOT / "copier.yml").read_text())["_skip_if_exists"]
+    for name in ["build.gradle.kts", "application.yaml", "Application.java"]:
+        assert any(entry.endswith(name) for entry in skip), name
+
+
+@pytest.mark.skipif(
+    os.environ.get("AIND_AUTH_BUILD") != "1" or not shutil.which("docker"),
+    reason="AIND_AUTH_BUILD=1과 Docker가 있을 때만 실제로 빌드한다",
+)
+def test_generated_project_builds_and_passes(rendered: Path) -> None:
+    done = subprocess.run(
+        ["./gradlew", "spotlessCheck", "build", "--console=plain"],
+        cwd=rendered,
+        capture_output=True,
+        text=True,
+        timeout=1800,
+    )
+    assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-4000:]
