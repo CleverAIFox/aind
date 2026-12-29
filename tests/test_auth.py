@@ -70,6 +70,8 @@ def test_on_renders_server_screen_and_guide(rendered: Path) -> None:
         "AuthCli",
         "LoginLimits",
         "EventRetention",
+        "AccountLock",
+        "ProxyTrust",
     ]:
         assert (rendered / AUTH_JAVA / f"{name}.java").is_file()
     assert (rendered / "src/main/resources/auth/db/V1__auth.sql").is_file()
@@ -97,6 +99,8 @@ def test_settings_use_project_names_and_no_secret_values(rendered: Path) -> None
     assert "${DEMO_KAKAO_CLIENT_SECRET}" in yaml
     assert "idle-timeout: 30m" in yaml
     assert "absolute-timeout: 8h" in yaml
+    assert "strategy: none" in yaml  # 앞단 프록시의 주소 헤더를 기본으로 믿지 않는다
+    assert "account-failures: 10" in yaml and "account-lock-max: 15m" in yaml
     assert "jinja" not in yaml and "{{" not in yaml
     secrets = (rendered / "secrets.txt").read_text()
     for name in [

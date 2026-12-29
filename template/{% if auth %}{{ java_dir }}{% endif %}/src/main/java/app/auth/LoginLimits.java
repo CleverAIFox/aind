@@ -5,6 +5,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
+import java.time.Duration;
 import java.time.Instant;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -33,10 +34,13 @@ final class LoginLimits extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
     String ip = Sessions.ip(request);
-    Instant since = Instant.now().minus(limits.window());
-    if (store.ipFailures(ip, since) >= limits.ipFailures()) {
-      store.event("limited", null, null, ip, Sessions.agent(request));
-      response.setHeader("Retry-After", String.valueOf(limits.window().toSeconds()));
+    Instant now = Instant.now();
+    var blocked = store.ipBlockedSince(ip, now.minus(limits.window()), limits.ipFailures());
+    if (blocked.isPresent()) {
+      // 한도를 채운 실패가 기간 밖으로 나가면 풀린다
+      long wait = Duration.between(now, blocked.get().plus(limits.window())).toSeconds();
+      store.limitedOnce(null, null, ip, Sessions.agent(request), blocked.get());
+      response.setHeader("Retry-After", String.valueOf(Math.max(1, wait)));
       response.sendError(429);
       return;
     }

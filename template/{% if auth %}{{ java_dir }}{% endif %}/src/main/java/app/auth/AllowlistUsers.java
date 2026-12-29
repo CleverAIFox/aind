@@ -44,9 +44,10 @@ public class AllowlistUsers {
   /** 허용 목록에 있으면 계정을 만들거나 고치고 그대로 돌려준다. */
   <U extends OAuth2User> U admit(String provider, U user) {
     String subject = user.getName();
-    Instant since = Instant.now().minus(limits.window());
-    if (store.accountFailures(provider, subject, since) >= limits.accountFailures()) {
-      throw new Limited(provider, subject); // 허용 목록에 있어도 한도가 풀릴 때까지 막는다
+    var locked =
+        AccountLock.lockedAt(store.accountFailureTimes(provider, subject), limits, Instant.now());
+    if (locked.isPresent()) {
+      throw new Limited(provider, subject, locked.get()[0]);
     }
     if (!store.allowed(provider, subject)) {
       throw new NotAllowed(provider, subject);

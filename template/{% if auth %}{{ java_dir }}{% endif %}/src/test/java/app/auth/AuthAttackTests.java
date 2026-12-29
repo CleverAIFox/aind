@@ -117,29 +117,83 @@ class AuthAttackTests extends AuthTestBase {
     assertThat(rows().getFirst()).containsEntry("subject", "999");
   }
 
+  /** 기록을 모두 {@code seconds}초 앞으로 민다(시간이 흐른 것처럼). */
+  void elapse(int seconds) {
+    db.update("UPDATE auth_event SET at = at - make_interval(secs => ?)", seconds);
+  }
+
+  long kinds(String kind) {
+    return rows().stream().filter(r -> kind.equals(r.get("kind"))).count();
+  }
+
   @Test
-  void accountIsLimitedAfterRepeatedFailuresEvenIfAllowedLater() throws Exception {
+  void accountLockStartsAtThresholdAndDoublesPerFurtherFailure() throws Exception {
     for (int i = 0; i < 3; i++) {
       assertThat(login("777").getResponse().getRedirectedUrl()).isEqualTo("/?error=denied");
     }
-    store.allow("kakao", "777");
-    MvcResult blocked = login("777");
-    assertThat(blocked.getResponse().getRedirectedUrl()).isEqualTo("/?error=limited");
-    assertThat(blocked.getResponse().getCookie(SecurityConfig.COOKIE)).isNull();
-    assertThat(rows()).extracting(r -> r.get("kind")).contains("limited");
-    db.update("UPDATE auth_event SET at = at - interval '2 hours'");
-    assertThat(login("777").getResponse().getRedirectedUrl()).as("기간이 지나면 다시 들어온다").isEqualTo("/");
+    assertThat(login("777").getResponse().getRedirectedUrl())
+        .as("한도에 이르면 1분 막는다")
+        .isEqualTo("/?error=limited");
+    elapse(61);
+    assertThat(login("777").getResponse().getRedirectedUrl())
+        .as("1분이 지나면 다시 시도할 수 있다")
+        .isEqualTo("/?error=denied");
+    elapse(61);
+    assertThat(login("777").getResponse().getRedirectedUrl())
+        .as("한 번 더 실패하면 2분 막는다(1분으로는 안 풀린다)")
+        .isEqualTo("/?error=limited");
+    elapse(60);
+    assertThat(login("777").getResponse().getRedirectedUrl()).isEqualTo("/?error=denied");
+  }
+
+  @Test
+  void allowingAccountLiftsLockImmediately() throws Exception {
+    for (int i = 0; i < 3; i++) {
+      login("778");
+    }
+    assertThat(login("778").getResponse().getRedirectedUrl()).isEqualTo("/?error=limited");
+    store.allow("kakao", "778");
+    MvcResult in = login("778");
+    assertThat(in.getResponse().getRedirectedUrl()).as("허용 목록에 넣으면 바로 풀린다").isEqualTo("/");
+    assertThat(in.getResponse().getCookie(SecurityConfig.COOKIE)).isNotNull();
+  }
+
+  @Test
+  void accountLockIsRecordedOncePerLock() throws Exception {
+    for (int i = 0; i < 3; i++) {
+      login("779");
+    }
+    for (int i = 0; i < 4; i++) {
+      assertThat(login("779").getResponse().getRedirectedUrl()).isEqualTo("/?error=limited");
+    }
+    assertThat(kinds("limited")).as("막힌 동안 몇 번 와도 한 줄").isEqualTo(1);
+    elapse(61);
+    login("779"); // 풀린 뒤 한 번 더 실패해 다시 막힌다
+    login("779");
+    login("779");
+    assertThat(kinds("limited")).as("새로 막히면 한 줄 더").isEqualTo(2);
   }
 
   @Test
   void addressIsLimitedAfterRepeatedFailures() throws Exception {
-    for (int i = 0; i < 5; i++) {
+    for (int i = 0; i < 8; i++) {
       login("90" + i);
     }
     MvcResult blocked = mvc.perform(get("/oauth2/authorization/kakao")).andReturn();
     assertThat(blocked.getResponse().getStatus()).isEqualTo(429);
-    assertThat(blocked.getResponse().getHeader("Retry-After")).isEqualTo("3600");
+    assertThat(blocked.getResponse().getHeader("Retry-After")).isNotNull();
     assertThat(rows()).extracting(r -> r.get("kind")).contains("limited");
+  }
+
+  @Test
+  void addressBlockIsRecordedOncePerBlock() throws Exception {
+    for (int i = 0; i < 8; i++) {
+      login("80" + i);
+    }
+    for (int i = 0; i < 5; i++) {
+      assertThat(status(get("/oauth2/authorization/kakao"))).isEqualTo(429);
+    }
+    assertThat(kinds("limited")).as("막힌 동안 몇 번 와도 한 줄").isEqualTo(1);
   }
 
   @Test
