@@ -9,8 +9,14 @@ aind에 이슈를 만든다. 이슈를 만드는 것 말고는 아무것도 바�
 
 - **다시 열린 이슈**: issue-checklist가 빈 칸 때문에 다시 연 이슈(칸을 비운 채 닫음)
 - **실패한 검사**: 실패한 Actions 실행의 실패한 단계. (워크플로, 작업, 단계)로 묶는다
-- **같은 곳을 또 고침**: 병합된 PR 가운데 제목이 ``fix(<범위>)``인 것. 범위로 묶는다
+- **같은 원인으로 또 고침**: 병합된 ``fix`` PR 가운데 본문 「계기가 된 실패」가 같은
+  vault 실패 기록을 가리키는 것. 범위(``fix(<범위>)``)가 같다는 것만으로는 묶지 않는다
+  (원인이 다를 수 있다, aind#178)
 - **안 쓰는 것**: ``unused.py``의 목록(aind#115 4번). 한 이슈로 묶는다
+
+이미 막는 장치가 있는 실수(``prevented.json``)는 막은 뒤에 다시 난 것만 센다. 저장소마다
+막는 장치가 들어온 때(그 파일의 첫 커밋)와 장치가 병합된 때 가운데 늦은 때 뒤의 것이다.
+장치가 아직 없는 저장소의 것은 세지 않고 「갱신 대기」로 알린다(aind#176, aind#177).
 
 세 번 이상 되풀이된 것만 후보다. 많은 것부터 최대 3개만 올린다. 같은 열쇠의 제안
 이슈가 이미 있으면(열림이든 닫힘이든) 다시 올리지 않는다. 제안은 늘 「막는 장치를
@@ -43,7 +49,13 @@ THRESHOLD = 3
 LIMIT = 3
 TITLE = "[제안]"
 MARKER = "<!-- 제안: {key} -->"
-FIX = re.compile(r"^fix\(([^)]+)\)")
+FIX = re.compile(r"^fix(?:\(([^)]+)\))?!?:")
+PREVENTED = Path(__file__).resolve().parent / "prevented.json"
+# PR 본문 「계기가 된 실패」 칸의 vault 실패 기록 링크
+CAUSE = re.compile(r"## 계기가 된 실패\s*\n(.*?)(?=\n## |\Z)", re.S)
+# 실패 기록 노트(``/blob/<가지>/50-incidents/…md``). 저장소 이름은 코드에 쓰지 않는다.
+INCIDENT = re.compile(r"/blob/[^/\s]+/(50-incidents/[^)\s]+\.md)")
+WAITING: list[str] = []
 # 느슨하게 하자는 말이 들어간 제안은 만들지 않는다(승인 구역, ADR-0017).
 LOOSEN = re.compile(r"끄|약화|건너뛰|우회|권한을 넓|룰셋을 풀")
 
@@ -81,8 +93,44 @@ def when(text: str) -> datetime:
     return datetime.fromisoformat(text.replace("Z", "+00:00"))
 
 
+def prevented() -> dict[str, dict]:
+    """이미 막는 장치가 있는 신호(``prevented.json``)."""
+    if not PREVENTED.exists():
+        return {}
+    return {p["key"]: p for p in json.loads(PREVENTED.read_text("utf-8"))}
+
+
+def arrived(repo: str, paths: list[str]) -> datetime | None:
+    """막는 장치(파일)가 그 저장소에 처음 들어온 때. 없으면 None."""
+    found: list[datetime] = []
+    for path in paths:
+        commits = gh_json("api", f"repos/{repo}/commits?path={path}&per_page=100")
+        dates = [c["commit"]["committer"]["date"] for c in commits or []]  # type: ignore[union-attr]
+        found += [when(d) for d in dates]
+    return min(found) if found else None
+
+
+def guarded_since(key: str, repo: str) -> datetime | None:
+    """이 신호를 그 저장소에서 셀 때의 시작. 장치가 없으면 None(세지 않는다).
+
+    막는 장치가 없는 신호이면 아주 이른 때를 돌려준다(모두 센다).
+    """
+    p = prevented().get(key)
+    if p is None:
+        return datetime.min.replace(tzinfo=UTC)
+    came = arrived(repo, p["paths"])
+    if came is None:
+        WAITING.append(f"{repo}: {key}를 막는 장치가 아직 없다(갱신 대기)")
+        return None
+    return max(came, when(p["merged"]))
+
+
 def reopened(repo: str, start: datetime) -> list[str]:
-    """issue-checklist가 다시 연 이슈의 주소."""
+    """issue-checklist가 다시 연 이슈의 주소. 막는 장치가 들어온 뒤의 것만."""
+    since_guard = guarded_since("issue-reopened", repo)
+    if since_guard is None:
+        return []
+    start = max(start, since_guard)
     events = gh_json("api", f"repos/{repo}/issues/events?per_page=100")
     out = []
     for e in events if isinstance(events, list) else []:
@@ -116,17 +164,27 @@ def failed_steps(repo: str, start: datetime, owner: str) -> list[tuple[str, str]
     return out
 
 
+def cause(body: str) -> str | None:
+    """PR 본문 「계기가 된 실패」 칸이 가리키는 vault 실패 기록. 없으면 None."""
+    m = CAUSE.search(body or "")
+    hit = INCIDENT.search(m[1]) if m else None
+    return hit[1] if hit else None
+
+
 def fixes(repo: str, start: datetime, owner: str) -> list[tuple[str, str]]:
-    """(범위, PR 주소): 창 안에 병합된 fix(<범위>) PR."""
+    """(원인, PR 주소): 창 안에 병합된 fix PR 가운데 원인(실패 기록)을 적은 것."""
     prs = gh_json(
         *("pr", "list", "-R", repo, "--state", "merged", "--limit", "100"),
-        *("--json", "title,url,mergedAt,author"),
+        *("--json", "title,url,mergedAt,author,body"),
     )
     out = []
     for p in prs if isinstance(prs, list) else []:
-        m = FIX.match(p["title"])
-        if m and when(p["mergedAt"]) >= start and is_mine(p["author"]["login"], owner):
-            out.append((m[1], p["url"]))
+        if not FIX.match(p["title"]) or when(p["mergedAt"]) < start:
+            continue
+        if not is_mine(p["author"]["login"], owner):
+            continue
+        if why := cause(p.get("body") or ""):
+            out.append((why, p["url"]))
     return out
 
 
@@ -154,14 +212,15 @@ def collect(names: list[str], days: int) -> list[Signal]:
                 ),
             )
             s.links.append(url)
-        for scope, url in fixes(repo, start, owner):
+        for why, url in fixes(repo, start, owner):
+            name = why.rsplit("/", 1)[-1].removesuffix(".md")
             s = fix.setdefault(
-                scope,
+                why,
                 Signal(
-                    f"fix:{scope}",
-                    f"같은 곳을 또 고친다: fix({scope})",
-                    f"지난 {days}일 동안 `fix({scope})` PR이 여러 번 병합됐다. "
-                    "되풀이를 막는 시험이나 검사가 있는지 본다.",
+                    f"cause:{why}",
+                    f"같은 원인으로 또 고친다: {name}",
+                    f"지난 {days}일 동안 같은 실패 기록(vault `{why}`)을 계기로 한 "
+                    "fix PR이 여러 번 병합됐다. 막는 장치가 그 원인을 막는지 본다.",
                 ),
             )
             s.links.append(url)
@@ -271,6 +330,9 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--days", type=int, default=7)
     p.add_argument("--post", action="store_true", help="aind에 제안 이슈를 만든다")
     p.add_argument("--bundle", type=Path, help="비교용 묶음 JSON을 쓴다")
+    p.add_argument(
+        "--all", action="store_true", help="이미 낸 것도 모두 보인다(올리지 않음)"
+    )
     a = p.parse_args(argv)
     try:
         names = [HOME, *(r.name for r in repos.load())]
@@ -279,16 +341,24 @@ def main(argv: list[str] | None = None) -> int:
             signals.append(extra)
         if a.bundle:
             bundle(signals, a.bundle, a.days)
-        picked = choose(signals, already([s.key for s in signals]))
+        seen = set() if a.all else already([s.key for s in signals])
+        picked = choose(signals, seen)
     except repos.Failed as e:
         print(f"! 기록을 읽지 못했다(제안이 없다는 뜻이 아니다): {e}", file=sys.stderr)
         return 1
+    for note in WAITING:
+        print(f"참고: {note}")
+    if a.all:
+        for s in sorted(signals, key=lambda s: -s.count):
+            print(f"- {s.title} ({s.count}건)")
+        print(f"신호 {len(signals)}개(이미 낸 것 포함). 올리지 않았다.")
+        return 0
     if not picked:
         print(f"제안 없음(지난 {a.days}일, 세 번 넘게 되풀이된 새 것이 없다).")
         return 0
     for s in picked:
         print(f"- {s.title} ({s.count}건)")
-        if a.post:
+        if a.post and not a.all:
             url = repos.run(
                 ["gh", "issue", "create", "-R", HOME, "--title", f"{TITLE} {s.title}"]
                 + ["--body", body(s)]
