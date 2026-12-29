@@ -139,10 +139,13 @@ def test_owned_files_are_not_overwritten_on_update() -> None:
 
 
 @pytest.mark.skipif(
-    os.environ.get("AIND_AUTH_BUILD") != "1" or not shutil.which("docker"),
-    reason="AIND_AUTH_BUILD=1과 Docker가 있을 때만 실제로 빌드한다",
+    os.environ.get("AIND_AUTH_BUILD") != "1",
+    reason="AIND_AUTH_BUILD=1일 때만 빌드한다(CI의 auth 워크플로, just release)",
 )
 def test_generated_project_builds_and_passes(rendered: Path) -> None:
+    # 값을 켰는데 Docker가 없으면 건너뛰지 않고 실패한다.
+    # 건너뛰면 빌드하지 않고 통과한 것처럼 보인다.
+    assert shutil.which("docker"), "Docker가 없어 PostgreSQL·Redis를 못 띄운다"
     done = subprocess.run(
         ["./gradlew", "spotlessCheck", "build", "--console=plain"],
         cwd=rendered,
@@ -151,3 +154,11 @@ def test_generated_project_builds_and_passes(rendered: Path) -> None:
         timeout=1800,
     )
     assert done.returncode == 0, done.stdout[-4000:] + done.stderr[-4000:]
+
+
+def test_release_builds_starter_before_tag() -> None:
+    """릴리스는 태그를 붙이기 전에 인증 스타터를 실제로 빌드한다(aind#78 검토)."""
+    release = (ROOT / "scripts/release.sh").read_text()
+    build = release.index("AIND_AUTH_BUILD=1 uv run pytest")
+    assert build < release.index("gh release create")
+    assert "|| true" not in release[build:].splitlines()[0]

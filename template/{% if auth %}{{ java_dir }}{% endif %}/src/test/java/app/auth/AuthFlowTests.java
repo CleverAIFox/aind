@@ -263,6 +263,19 @@ class AuthFlowTests extends AuthTestBase {
   }
 
   @Test
+  void removedFromAllowlistIsBlockedOnNextRequest() throws Exception {
+    Cookie cookie = loggedIn(Instant.now());
+    assertThat(
+            mvc.perform(get("/api/auth/me").cookie(cookie)).andReturn().getResponse().getStatus())
+        .isEqualTo(200);
+    store.deny("kakao", "123");
+    assertThat(
+            mvc.perform(get("/api/auth/me").cookie(cookie)).andReturn().getResponse().getStatus())
+        .isEqualTo(401);
+    assertThat(events()).containsExactly("revoked");
+  }
+
+  @Test
   void sessionsEndAfterIdleAndAbsoluteLimits() throws Exception {
     assertThat(props.idleTimeout()).isEqualTo(Duration.ofMinutes(30));
     assertThat(sessions().createSession().getMaxInactiveInterval())

@@ -24,7 +24,7 @@
 1. **제공자 앱 등록**
    - 구글: Google Cloud 콘솔에서 OAuth 클라이언트(웹)를 만든다. 리디렉션 URI는 `http://localhost:8080/login/oauth2/code/google`이다. 구글은 시험용 `localhost`를 허용한다([공식 문서](https://developers.google.com/identity/protocols/oauth2/web-server)).
    - 카카오: 카카오 디벨로퍼스에서 앱을 만들고 카카오 로그인을 켠다. 리디렉션 URI는 `http://localhost:8080/login/oauth2/code/kakao`이고, 동의 항목은 닉네임(`profile_nickname`)이다.
-     - 카카오가 `localhost`를 받는지는 공식 문서에 없다(확인 필요). 받지 않으면 그동안 구글만 쓴다(사용자 결정).
+     - 카카오도 `localhost`를 받는다. 공식 문서가 등록한 리다이렉트 URI의 예로 `http://localhost:4000/redirect`를 쓴다([카카오 로그인 FAQ](https://developers.kakao.com/docs/latest/ko/kakaologin/faq), [샘플 앱 튜토리얼](https://developers.kakao.com/docs/en/tutorial/sample-test)).
 2. **비밀값 넣기:** `secrets.txt`의 이름으로 `just secret set <이름>`을 한다. 대상은 DB 아이디·비밀번호, 두 제공자의 클라이언트 보안 비밀, JWT 서명 키다.
 3. **비밀이 아닌 값:** 환경 변수나 `.env`에 둔다.
    - `<저장소>_GOOGLE_CLIENT_ID`
@@ -61,6 +61,10 @@ export default function App() {
 ```
 
 - 화면을 빌드하면(`pnpm run build`) Spring Boot가 같은 주소(`http://localhost:8080`)로 내보낸다.
+- 세션 쿠키는 늘 `Secure`다. `http://localhost`에서도 브라우저가 쿠키를 저장하고 보내야 로그인이 된다. `Secure`를 끄는 설정은 두지 않는다.
+  - Safari 27.3(macOS 27.3)은 `http://localhost`에서 `Secure` 쿠키를 저장하고 보낸다(2026-12-29 확인).
+  - 옛 Safari는 저장하지 않는다고 보고됐다(WebKit [232088](https://bugs.webkit.org/show_bug.cgi?id=232088), [281149](https://bugs.webkit.org/show_bug.cgi?id=281149)). 두 버그는 아직 열려 있다. 로그인 뒤 다시 로그인 화면이 나오면 Safari를 올리거나, 개발은 Chrome이나 Firefox로 한다.
+  - `127.0.0.1`이 아니라 `localhost`로 연다. 제공자에 등록한 주소와 같아야 한다.
 - `/api/`는 로그인과 약관 동의를 마친 요청만 받는다. 로그인 전에는 401, 동의 전에는 403 `terms_required`다.
 - 화면의 검사는 안내일 뿐이다. 막는 것은 서버다.
 

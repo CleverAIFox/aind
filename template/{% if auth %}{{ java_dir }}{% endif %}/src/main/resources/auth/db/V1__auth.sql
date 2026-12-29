@@ -44,7 +44,7 @@ CREATE TABLE auth_terms_agreement (
 CREATE TABLE auth_event (
   event_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at         timestamptz NOT NULL DEFAULT now(),
-  kind       text NOT NULL CHECK (kind IN ('login', 'denied', 'failed', 'logout', 'expired')),
+  kind       text NOT NULL CHECK (kind IN ('login', 'denied', 'failed', 'logout', 'expired', 'revoked')),
   provider   text,
   subject    text,
   ip         text,

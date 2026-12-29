@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # just release <버전>: 템플릿 새 버전 공개(ADR-0010). aind에만 있다. 인자: 주.부.수
-# 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 하위 저장소 갱신 예행연습 → 태그 + GitHub Release
+# 열린 작업 PR의 필수 검사와 병합을 기다린 뒤 인증 스타터 실제 빌드 → 하위 저장소 갱신 예행연습 → 태그 + GitHub Release
 # → Renovate 실행 지켜보기 → 하위 저장소 갱신 PR 병합 대기 → 로컬 just sync → 결과표 하나.
 # 예행연습이 어긋나면(충돌, 닫힌 PR의 renovate 브랜치 등) 태그를 붙이지 않는다. 저장소 목록은 repos.txt.
 set -euo pipefail
@@ -22,6 +22,8 @@ if existing=$(git describe --exact-match --tags HEAD 2>/dev/null); then
     echo "지금 커밋에는 이미 $existing 태그가 있습니다. 새로 병합된 변경이 없습니다."
     exit 1
 fi
+# 인증 스타터(auth)를 실제로 빌드하고 시험한다(aind#78). Docker가 없거나 실패하면 태그를 붙이지 않는다.
+AIND_AUTH_BUILD=1 uv run pytest -q tests/test_auth.py -k builds_and_passes
 python3 scripts/release_relay.py rehearse
 sha=$(git rev-parse HEAD)
 gh release create "v$1" --target "$sha" --title "v$1" --generate-notes
