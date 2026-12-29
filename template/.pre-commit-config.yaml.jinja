@@ -43,6 +43,13 @@ repos:
         language: fail
         files: (^|/)(CLAUDE\.md|CLAUDE\.local\.md|\.hermes\.md|HERMES\.md|AGENTS\.override\.md|\.cursorrules)$|(^|/)\.kiro/steering/
       # .env에는 비밀이 아닌 값과 참조(keychain:<이름> 등)만 둔다. 추적하지 않는 파일이라 매번 직접 읽는다.
+      # 캐시와 Finder 파일은 다시 생기는 것이라 추적하지 않는다(aind#182, ADR-0022, ptah#58).
+      # __pycache__/·*.pyc(PEP 3147), .DS_Store, AppleDouble 짝 파일 ._*(RFC 1740)
+      - id: no-cache-or-finder-files
+        name: no cache or Finder files tracked
+        entry: "캐시나 Finder 파일입니다. git rm --cached로 빼고 .gitignore에 넣으세요"
+        language: fail
+        files: (^|/)(__pycache__/|\.DS_Store$|\._)|\.pyc$
       - id: check-env
         name: no secrets in .env
         entry: python3 scripts/keychain.py check-env

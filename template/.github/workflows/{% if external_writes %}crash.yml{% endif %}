@@ -1,0 +1,16 @@
+name: crash
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  crash:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # 강제 종료 시험(aind#182, ADR-0022): tests/crash/의 시나리오마다 지점에서 죽이고 다시 켜 결과를 견준다.
+      - run: python3 scripts/crash_test.py --all tests/crash

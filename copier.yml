@@ -82,6 +82,12 @@ data_model:
   default: false
   when: "{{ kind == 'code' }}"
 
+external_writes:
+  type: bool
+  help: 저장소 밖(클라우드, 다른 디스크)에 쓰고 지우는 일이 있다(aind#182, ADR-0022). 꺼져도 맞게 끝나는 규칙 안내와 강제 종료 시험 틀을 둔다
+  default: false
+  when: "{{ kind == 'code' }}"
+
 auth:
   type: bool
   help: 인증 스타터(aind#78, ADR-0012). 구글·카카오 로그인, 허용 목록, Redis 세션, 서버 간 JWT. java·node 층이 함께 있어야 한다

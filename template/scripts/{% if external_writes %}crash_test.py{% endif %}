@@ -1,0 +1,230 @@
+#!/usr/bin/env python3
+"""강제 종료 시험 틀(aind#182, ADR-0022): 지점마다 일을 죽이고 다시 켜서 결과를 견준다.
+
+저장소는 시나리오 파일 하나에 다섯 가지만 채운다.
+
+    VOLATILE = ["work"]     # 비워질 수 있는 폴더(캐시, 임시). root에서의 경로
+    def setup(root): ...    # 처음 상태. 실행마다 똑같이 만든다
+    def run(root): ...      # 일 하나. 밖에 쓰고 지우는 일의 앞뒤에서 point()
+    def recover(root): ...  # 다시 켰을 때 하는 일(덜 끝난 일을 이어 하거나 치운다)
+    def state(root): ...    # 끝 결과(JSON 값). 한 번에 끝낸 것과 견준다
+    def expect(root): ...   # (없어도 됨) 끝 결과가 지켜야 할 것. 어긴 것의 목록
+
+``point()``는 ``crash_test``에서 가져온다(``from crash_test import point, around``).
+``around(obj, "upload")``는 메서드의 바로 앞과 바로 뒤에 지점을 둔다. 바로 뒤는 "일은
+됐는데 답을 받기 전에 꺼짐"이다.
+
+틀이 하는 일:
+
+1. 끊김 없이 한 번 돌려 지점 수와 기준 결과를 얻는다(``run`` → ``recover``).
+2. 지점마다 처음 상태에서 자식 프로세스를 그 지점에서 죽인다(``os._exit``, 뒷정리 없음).
+3. 그대로 다시 켠다(``recover``). ``VOLATILE``이 있으면 그 폴더를 비우고 한 번 더 본다.
+4. ``recover``를 한 번 더 돌린다. 두 번 켜도 결과가 같아야 한다.
+5. 끝 결과가 기준과 같고 ``expect``가 빈 목록인지 본다. 기준도 ``expect``를 지킨다.
+
+쓰는 법:
+    python3 scripts/crash_test.py tests/crash/백업.py [다른 시나리오...]
+    python3 scripts/crash_test.py --all tests/crash   # 폴더의 시나리오 전부(_ 빼고)
+
+표준 라이브러리만 쓴다. 시나리오는 파이썬이지만, 그 안에서 다른 언어의 프로그램을
+부르고 그 프로그램이 환경 변수 ``CRASH_AT``과 ``CRASH_COUNT`` 파일로 지점을 세어도 된다.
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import types
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+KILLED = 137
+_count = 0
+
+
+def point(name: str = "") -> None:
+    """지점 하나. 시험 중에 ``CRASH_AT``번째 지점이면 그 자리에서 죽는다."""
+    global _count
+    _count += 1
+    counter = os.environ.get("CRASH_COUNT")
+    if counter:
+        Path(counter).write_text(str(_count))
+    if os.environ.get("CRASH_AT") == str(_count):
+        if counter:
+            Path(counter + ".name").write_text(name)
+        os._exit(KILLED)  # 뒷정리 없이 죽는다(강제 종료와 같다)
+
+
+def around(owner: object, method: str) -> None:
+    """메서드의 바로 앞과 바로 뒤에 지점을 둔다."""
+    real: Callable[..., Any] = getattr(owner, method)
+
+    def wrapped(*a: Any, **k: Any) -> Any:
+        point(f"{method} 앞")
+        out = real(*a, **k)
+        point(f"{method} 뒤(됐는데 답 전)")
+        return out
+
+    setattr(owner, method, wrapped)
+
+
+def _load(path: Path) -> types.ModuleType:
+    sys.modules.setdefault("crash_test", sys.modules[__name__])
+    spec = importlib.util.spec_from_file_location(f"scenario_{path.stem}", path)
+    if spec is None or spec.loader is None:
+        raise SystemExit(f"시나리오를 읽지 못함: {path}")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    for need in ("setup", "run", "recover", "state"):
+        if not hasattr(module, need):
+            raise SystemExit(f"{path}: {need}(root)가 없다")
+    return module
+
+
+class StepFailed(Exception):
+    """자식 단계가 죽지도 끝나지도 않고 오류로 멈췄다."""
+
+
+def _child(scenario: Path, root: Path, phase: str, crash_at: int | None) -> int:
+    """자식 프로세스에서 한 단계를 돌린다. 죽으면 KILLED, 오류면 StepFailed."""
+    env = {**os.environ, "CRASH_COUNT": str(root.parent / f"{root.name}.count")}
+    env.pop("CRASH_AT", None)
+    if crash_at is not None:
+        env["CRASH_AT"] = str(crash_at)
+    done = subprocess.run(
+        [sys.executable, __file__, "--child", str(scenario), str(root), phase],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=600,
+        check=False,
+    )
+    if done.returncode not in (0, KILLED):
+        last = (done.stderr.strip().splitlines() or ["(오류 글 없음)"])[-1]
+        raise StepFailed(f"{phase}이 오류로 멈춤({done.returncode}): {last}")
+    return done.returncode
+
+
+def _count_of(root: Path) -> int:
+    f = root.parent / f"{root.name}.count"
+    return int(f.read_text()) if f.exists() else 0
+
+
+def _name_of(root: Path) -> str:
+    f = root.parent / f"{root.name}.count.name"
+    return f.read_text() if f.exists() else ""
+
+
+def _wipe(root: Path, volatile: list[str]) -> None:
+    for rel in volatile:
+        shutil.rmtree(root / rel, ignore_errors=True)
+
+
+def _first_difference(want: Any, got: Any, where: str = "") -> str:
+    """처음 어긋난 곳을 사람이 읽게."""
+    if isinstance(want, dict) and isinstance(got, dict):
+        for k in sorted(set(want) | set(got), key=str):
+            if want.get(k) != got.get(k):
+                return _first_difference(want.get(k), got.get(k), f"{where}.{k}")
+    a = json.dumps(want, ensure_ascii=False)
+    b = json.dumps(got, ensure_ascii=False)
+    return f"{where or '결과'}: 기준 {a}, 이번 {b}"
+
+
+def check(scenario: Path, work: Path | None = None) -> list[str]:
+    """시나리오 하나를 시험한다. 문제 목록(비었으면 통과)."""
+    module = _load(scenario)
+    volatile: list[str] = list(getattr(module, "VOLATILE", []))
+    expect: Callable[[Path], list[str]] = getattr(module, "expect", lambda _r: [])
+    work = work or Path.cwd() / ".tmp"  # 저장소 밖에 임시 폴더를 만들지 않는다
+    work.mkdir(parents=True, exist_ok=True)
+    base = Path(tempfile.mkdtemp(prefix="crash-", dir=work))
+    problems: list[str] = []
+    try:
+        ref = base / "ref"
+        ref.mkdir()
+        module.setup(ref)
+        try:
+            _child(scenario, ref, "run", None)
+            total = _count_of(ref)
+            _child(scenario, ref, "recover", None)
+        except StepFailed as e:
+            return [f"끊김 없이 돌려도 끝나지 않음: {e}"]
+        want = module.state(ref)
+        problems += [f"끊김 없이 끝낸 결과: {e}" for e in expect(ref)]
+        if total == 0:
+            problems.append(
+                "지점이 하나도 없다. 밖에 쓰고 지우는 일의 앞뒤에 point()를 둔다"
+            )
+        for k in range(1, total + 1):
+            for wipe in [False, True] if volatile else [False]:
+                root = base / f"p{k}{'w' if wipe else ''}"
+                root.mkdir()
+                module.setup(root)
+                code = _child(scenario, root, "run", k)
+                label = f"{k}번째 지점({_name_of(root)})"
+                if wipe:
+                    label += ", 비워지는 폴더를 지움"
+                if code != KILLED:
+                    problems.append(f"{label}: 죽지 않았다. 지점 수가 실행마다 다르다")
+                    continue
+                if wipe:
+                    _wipe(root, volatile)
+                try:
+                    _child(scenario, root, "recover", None)
+                    once = module.state(root)
+                    _child(scenario, root, "recover", None)
+                    twice = module.state(root)
+                except StepFailed as e:
+                    problems.append(f"{label}에서 꺼진 뒤 다시 켜도 끝나지 않음: {e}")
+                    continue
+                if once != want:
+                    diff = _first_difference(want, once)
+                    problems.append(f"{label}에서 꺼진 뒤: {diff}")
+                elif twice != once:
+                    diff = _first_difference(once, twice)
+                    problems.append(f"{label}: 두 번 켜면 달라진다. {diff}")
+                problems += [f"{label}에서 꺼진 뒤: {e}" for e in expect(root)]
+    finally:
+        shutil.rmtree(base, ignore_errors=True)
+    return problems
+
+
+def main(argv: list[str]) -> int:
+    """시나리오마다 시험하고 결과를 적는다. ``--child``는 틀이 부르는 자식 단계다."""
+    if argv[:1] == ["--child"]:
+        scenario, root, phase = Path(argv[1]), Path(argv[2]), argv[3]
+        module = _load(scenario)
+        getattr(module, phase)(root)
+        return 0
+    if not argv:
+        usage = (__doc__ or "").split("쓰는 법:")[1].split("표준 라이브러리")[0].strip()
+        print(usage, file=sys.stderr)
+        return 2
+    if argv[0] == "--all":
+        folder = Path(argv[1] if len(argv) > 1 else "tests/crash")
+        argv = [str(f) for f in sorted(folder.glob("[!_]*.py"))]
+        if not argv:
+            print(f"{folder}/에 시나리오가 없다. 밖에 쓰는 일을 만들면 더한다.")
+            return 0
+    failed = 0
+    for arg in argv:
+        problems = check(Path(arg).resolve())
+        if problems:
+            failed += 1
+            print(f"실패: {arg}")
+            for p in problems:
+                print(f"  - {p}")
+        else:
+            print(f"통과: {arg}")
+    return 1 if failed else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
