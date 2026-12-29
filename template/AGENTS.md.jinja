@@ -84,6 +84,14 @@
 - 데이터를 분석해 결정의 근거로 쓰면 [docs/analysis/_template.md](docs/analysis/_template.md) 양식으로 분석 노트를 남긴다. 출력 로그는 남기지 않고 재현 명령을 적는다.
 - 문서 주석은 [docs/guides/docstring.md](docs/guides/docstring.md)를 따른다.
 {%- endif %}
+{%- if auth %}
+
+## 인증
+
+- 로그인을 끄거나 건너뛰는 설정(가짜 사용자, 인증 끄기 프로필, `permitAll` 넓히기)을 두지 않는다. 개발 환경에도 두지 않는다. 시험(`AuthFlowTests`)이 막는다.
+- 계정 번호(허용 목록)는 개인정보라 파일에 쓰지 않는다. `just auth allow`로 DB에 넣는다.
+- 서버 간 JWT는 브라우저 응답과 큐 메시지에 싣지 않는다. 안내는 [docs/guides/auth.md](docs/guides/auth.md)다.
+{%- endif %}
 {%- if data_model %}
 
 ## 데이터 모델
