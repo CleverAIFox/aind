@@ -4,6 +4,8 @@
 - ``.tmp/``는 일회용이라 묻지 않고 지운다(ADR: 폴더 두 종류). 다만 추적하는 파일이나
   열린 이슈 본문이 가리키는 ``.tmp/`` 경로는 지우지 않고 알린다(#119). 이슈를 읽지
   못하면(``gh`` 없음, 인증·네트워크 실패) ``.tmp/``는 하나도 지우지 않는다.
+- ``scripts/scratch.py``가 잠근(``flock``) ``.tmp/`` 하위 폴더는 쓰는 중이라 지우지 않고
+  알린다(#182). 잠금은 그 프로세스가 끝나거나 죽으면 풀리고, 다음 clean이 지운다.
 - 그 밖의 무시된 파일은 "지울 것"과 "둘 것" 두 목록으로 가른다. 기본 목록은
   이 파일에, 프로젝트가 더한 목록은 ``.clean-rules``(프로젝트 소유)에 있다.
   둘 다에 맞으면 둔다.
@@ -19,6 +21,8 @@
 from __future__ import annotations
 
 import contextlib
+import errno
+import fcntl
 import json
 import os
 import re
@@ -205,6 +209,26 @@ def issue_refs() -> dict[str, str]:
     return refs
 
 
+def locked_dirs(root: Path = Path(TMP_DIR)) -> dict[str, str]:
+    """잠긴 ``.tmp/`` 하위 폴더 → 까닭. ``scratch.py``의 잠금(``.lock``)을 본다."""
+    out: dict[str, str] = {}
+    if not root.is_dir():
+        return out
+    for lock in sorted(root.glob("*/.lock")):
+        try:
+            fd = os.open(lock, os.O_RDONLY)
+        except OSError:
+            continue
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as e:
+            if e.errno in (errno.EWOULDBLOCK, errno.EAGAIN):
+                out[lock.parent.as_posix() + "/"] = "잠김(쓰는 중)"
+        finally:
+            os.close(fd)
+    return out
+
+
 def files_under(entry: str) -> list[str]:
     """항목 아래의 파일(폴더면 안의 모든 파일, 링크는 파일로 본다)."""
     root = Path(entry.rstrip("/"))
@@ -306,7 +330,7 @@ def run(ask: Callable[[str], str] | None, dry_run: bool = False) -> int:
     tmp_keep: dict[str, str] = {}
     if tmp:
         try:
-            refs = {**tracked_refs(), **issue_refs()}
+            refs = {**tracked_refs(), **issue_refs(), **locked_dirs()}
         except Unreadable as e:
             print(f"{TMP_DIR}: 지우지 않음. 열린 이슈를 읽지 못했다({e}).")
             tmp = []

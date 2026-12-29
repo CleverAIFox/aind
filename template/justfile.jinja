@@ -27,8 +27,8 @@ check:
 
 # 시험 전부(켠 언어 층마다의 check-*를 부른다)
 [group('매일')]
-test:{% if 'python' in languages %} check-python{% endif %}{% if 'java' in languages %} check-java{% endif %}{% if 'node' in languages %} check-node{% endif %}
-{%- if not languages %}
+test:{% if 'python' in languages %} check-python{% endif %}{% if 'java' in languages %} check-java{% endif %}{% if 'node' in languages %} check-node{% endif %}{% if external_writes %} check-crash{% endif %}
+{%- if not languages and not external_writes %}
     @echo "켠 언어 층이 없어 돌릴 시험이 없다."
 {%- endif %}
 {%- if 'python' in languages %}
@@ -37,6 +37,13 @@ test:{% if 'python' in languages %} check-python{% endif %}{% if 'java' in langu
 [group('매일')]
 check-python:
     {% if python_dir != '.' %}cd {{ python_dir }} && {% endif %}uv run pyright && uv run pytest
+{%- endif %}
+{%- if external_writes %}
+
+# 강제 종료 시험: tests/crash/의 시나리오마다 지점에서 죽이고 다시 켜 결과를 견준다(docs/guides/external-writes.md)
+[group('매일')]
+check-crash:
+    python3 scripts/crash_test.py --all tests/crash
 {%- endif %}
 {%- if 'java' in languages %}
 

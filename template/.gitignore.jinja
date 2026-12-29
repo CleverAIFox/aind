@@ -1,4 +1,6 @@
 .DS_Store
+# macOS가 FAT·exFAT·네트워크 디스크에 만드는 AppleDouble 짝 파일(RFC 1740)
+._*
 .env
 .claude/settings.local.json
 .env.*
@@ -7,6 +9,7 @@
 .tmp/
 # scripts/의 파이썬 도구가 언어와 상관없이 만든다.
 __pycache__/
+*.pyc
 {%- if kind == 'knowledge' %}
 .trash/
 {%- endif %}

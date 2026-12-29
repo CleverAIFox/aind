@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 import uuid
 from pathlib import Path
 
@@ -883,6 +884,34 @@ def test_clean_keeps_all_tmp_when_issues_unreadable(tmp_path: Path) -> None:
     assert (path / ".tmp/handoff/note.md").exists()
     assert "열린 이슈를 읽지 못했다" in out
     assert not (path / "src/__pycache__").exists()
+
+
+def test_clean_skips_folder_a_running_job_locked(tmp_path: Path) -> None:
+    """scratch.py가 잠근 .tmp/ 하위 폴더는 남기고, 죽어서 풀리면 지운다(#182)."""
+    path = clean_repo(tmp_path)
+    holder = subprocess.Popen(
+        ["python3", "scripts/scratch.py", "run", "job", "--", "sleep", "60"],
+        cwd=path,
+    )
+    made: list[Path] = []
+    try:
+        for _ in range(100):
+            made = [d for d in (path / ".tmp").glob("job-*") if (d / ".lock").exists()]
+            if made:
+                break
+            time.sleep(0.05)
+        assert made, "scratch.py가 폴더를 만들지 않았다"
+        (made[0] / "half.json").write_text("{}", "utf-8")
+        out = run_clean(path)
+        assert (made[0] / "half.json").exists(), "잠긴 폴더를 지웠다"
+        assert "잠김(쓰는 중)" in out
+        assert not (path / ".tmp/handoff").exists(), "잠기지 않은 폴더는 지운다"
+    finally:
+        holder.kill()  # 뒷정리 없이 죽는다. 잠금은 저절로 풀린다
+        holder.wait()
+    assert made[0].exists(), "죽은 일은 폴더를 남긴다"
+    run_clean(path)
+    assert not made[0].exists(), "잠금이 풀린 폴더를 지우지 않았다"
 
 
 COMMON_BUTTONS = {"setup", "sync", "check", "ship", "clean"}
