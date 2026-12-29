@@ -5,6 +5,7 @@ import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.UncheckedIOException;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.security.KeyPair;
@@ -24,7 +25,7 @@ import org.testcontainers.postgresql.PostgreSQLContainer;
  * 컨테이너를 띄운다. 제공자 클라이언트와 JWT 키는 시험용 값이다.
  *
  * <p>카카오는 이 기기 안의 가짜 제공자({@link #PROVIDER})로 바꾼다. 인가 코드 {@code c-<번호>}를 받으면 그 번호의 사용자를 돌려준다. 실제 로그인
- * 흐름(state, 토큰 교환, 사용자 정보, 성공·실패 처리)을 끝까지 시험한다. 시도 제한은 시험에서 계정 3번, 접속 주소 5번이다.
+ * 흐름(state, 토큰 교환, 사용자 정보, 성공·실패 처리)을 끝까지 시험한다. 시도 제한은 시험에서 계정 3번, 접속 주소 8번이다.
  */
 @SpringBootTest
 abstract class AuthTestBase {
@@ -47,7 +48,8 @@ abstract class AuthTestBase {
   /** 가짜 카카오: 토큰은 {@code at-<코드>}, 사용자 정보는 코드의 번호. */
   static HttpServer provider() {
     try {
-      HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+      HttpServer server =
+          HttpServer.create(new InetSocketAddress(InetAddress.getLoopbackAddress(), 0), 0);
       server.createContext(
           "/oauth/token",
           ex -> {
@@ -118,7 +120,7 @@ abstract class AuthTestBase {
     r.add(kakao + "token-uri", () -> fake + "/oauth/token");
     r.add(kakao + "user-info-uri", () -> fake + "/v2/user/me");
     r.add("auth.limits.account-failures", () -> "3");
-    r.add("auth.limits.ip-failures", () -> "5");
+    r.add("auth.limits.ip-failures", () -> "8");
     Base64.Encoder b64 = Base64.getEncoder();
     r.add("auth.jwt.private-key", () -> b64.encodeToString(KEYS.getPrivate().getEncoded()));
     r.add("auth.jwt.public-key", () -> b64.encodeToString(KEYS.getPublic().getEncoded()));

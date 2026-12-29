@@ -131,12 +131,12 @@ public class SecurityConfig {
   static AuthenticationFailureHandler failure(AuthStore store) {
     return (request, response, exception) -> {
       if (exception instanceof Limited limited) {
-        store.event(
-            "limited",
+        store.limitedOnce(
             limited.provider(),
             limited.subject(),
             Sessions.ip(request),
-            Sessions.agent(request));
+            Sessions.agent(request),
+            limited.since());
         response.sendRedirect("/?error=limited");
       } else if (exception instanceof NotAllowed no) {
         store.event(

@@ -24,12 +24,39 @@
 
 | 정할 값 | 기본값 | 근거 |
 | --- | --- | --- |
-| `auth.limits.account-failures` | 100 | NIST SP 800-63B-4: 계정의 연속 실패는 100번 이하 |
+| `auth.limits.account-failures` | 10 | 이만큼 연속 거절되면 막기 시작한다(Microsoft Entra 스마트 잠금의 기본값) |
+| `auth.limits.account-lock` | 1m | 처음 막는 시간(같은 근거). 그 뒤 거절마다 두 배(Amazon Cognito) |
+| `auth.limits.account-lock-max` | 15m | 막는 시간의 끝(Amazon Cognito). 거절 사이가 이만큼 비면 다시 센다 |
 | `auth.limits.ip-failures` | 100 | 공식 근거를 찾지 못했다. 한 주소 뒤에 사람이 많으면 올린다 |
-| `auth.limits.window` | 1h | 위 두 값을 세는 기간이자 막는 기간 |
+| `auth.limits.window` | 1h | 접속 주소의 실패를 세는 기간 |
 | `auth.event-retention` | 365d | 정보주체의 기록에 정해진 기간은 없다. 개인정보의 안전성 확보조치 기준 제8조(취급자 접속기록 1년 이상)의 값을 빌렸다. 지나면 지운다(개인정보 보호법 제21조) |
 
 `application.yaml`에 값이 없으면 코드의 기본값을 쓴다.
+
+- 허용 목록에 넣으면(`just auth allow`) 그 계정의 잠금은 바로 풀린다.
+- 막힌 요청은 막힌 기간마다 계정(또는 접속 주소)당 `limited` 한 줄만 남긴다.
+
+## 앞단 프록시 뒤에 둘 때
+
+기록과 시도 제한은 요청의 주소로 센다. 기본값은 주소 헤더(`X-Forwarded-For`)를 믿지 않는다(`server.request.header.forwarded.strategy: none`).
+
+프록시(로드 밸런서, nginx 등) 뒤에 두면 모든 사람이 프록시 주소 하나로 세어져, 한 사람 때문에 모두 막힐 수 있다. 그때는 그 프록시가 보낸 헤더만 읽게 한다.
+
+```yaml
+server:
+  request:
+    header:
+      forwarded:
+        strategy: web-server
+  tomcat:
+    remoteip:
+      internal-proxies: 10.0.0.5/32   # 믿는 프록시 주소만(CIDR, 쉼표로 여럿)
+      remote-ip-header: X-Forwarded-For
+      protocol-header: X-Forwarded-Proto
+```
+
+- Tomcat(RemoteIpValve)은 바로 붙은 주소가 적은 프록시일 때만 헤더를 읽고, 오른쪽부터 처음 만나는 남의 주소를 쓴다. 사용자가 맨 앞에 거짓 주소를 넣어도 쓰이지 않는다.
+- 믿는 프록시를 적지 않고 `web-server`로 바꾸거나, `framework`를 쓰거나, 클라우드에서 전략을 비워 두면 앱이 켜지지 않는다(`ProxyTrust`). Tomcat의 기본 `internal-proxies`는 사설 주소 대역 전체라 같은 망의 누구든 헤더를 꾸밀 수 있기 때문이다.
 
 ## 처음 한 번
 
@@ -74,7 +101,7 @@ export default function App() {
 
 - 화면을 빌드하면(`pnpm run build`) Spring Boot가 같은 주소(`http://localhost:8080`)로 내보낸다.
 - 세션 쿠키 이름은 `__Host-SESSION`이고 늘 `Secure`다. `http://localhost`에서도 브라우저가 쿠키를 저장하고 보내야 로그인이 된다. `Secure`를 끄는 설정은 두지 않는다.
-  - 개발은 Chrome이나 Firefox로 한다. Chrome 159는 `http://localhost`에서 `__Host-` 쿠키를 저장하고 보낸다(2026-12-29 확인).
+  - 개발은 Chrome으로 한다(사용자 결정 2026-12-29). Chrome 159는 `http://localhost`에서 `__Host-` 쿠키를 저장하고 보낸다(2026-12-29 확인).
   - Safari 27.3(macOS 27.3)은 `http://localhost`에서 접두어 없는 `Secure` 쿠키는 받지만 `__Host-`·`__Secure-` 쿠키는 받지 않는다(2026-12-29 확인). Safari로 로그인하면 다시 로그인 화면이 나온다. Safari로 봐야 하면 HTTPS로 연다.
   - 관련 WebKit 버그 [232088](https://bugs.webkit.org/show_bug.cgi?id=232088), [281149](https://bugs.webkit.org/show_bug.cgi?id=281149)는 아직 열려 있다.
   - `127.0.0.1`이 아니라 `localhost`로 연다. 제공자에 등록한 주소와 같아야 한다.
@@ -114,7 +141,8 @@ Sessions.requireOwner(request, note.accountId()); // 다르면 403, 로그인 �
 
 - 허용 목록에 없는 계정은 거절되고 기록된다. 허용 목록에서 빼면 다음 요청부터 막힌다.
 - 로그인하면 세션 번호가 바뀌고, 로그인 전 번호로는 못 들어온다.
-- 계정과 접속 주소마다 실패가 한도를 넘으면 막고 `limited`로 기록한다.
+- 계정은 10번 거절되면 1분, 한 번 더면 2분 막히고, 허용 목록에 넣으면 바로 풀린다. 접속 주소는 실패가 한도를 넘으면 429다. 막힌 기간마다 `limited`는 한 줄이다.
+- 주소 헤더는 기본으로 무시되고, 적은 프록시 뒤에서만 손님의 주소로 센다. 위험한 프록시 설정으로는 켜지지 않는다.
 - 남의 자료 번호로는 403이다.
 - 기록마다 언제, 어디서, 어느 브라우저로, 누가, 무엇을이 남고, 본인 기록만 보인다. 보관 기간이 지난 기록은 지워진다.
 - 세션 없는 모든 주소는 401이나 로그인 화면이다.
@@ -132,7 +160,7 @@ ADR-0012의 ASVS 5.0.0 후보를 모두 다룬다. 해당 없는 후보는 없�
 | 항목 | 시험 |
 | --- | --- |
 | V3.3.1·V3.3.2·V3.3.4 쿠키 | `AuthFlowTests`, `AuthAttackTests.sessionCookieUsesHostPrefix` |
-| V6.3.1 시도 제한 | `AuthAttackTests.accountIsLimited…`, `addressIsLimited…` |
+| V6.3.1 시도 제한 | `AuthAttackTests.accountLock…`, `allowingAccountLiftsLockImmediately`, `address…`, `AccountLockTests`, `ForwardedAddressTests`, `ProxyTrustTests` |
 | V7.2.4 로그인 때 새 세션 | `AuthAttackTests.loginIssuesNewSession…` |
 | V7.4.1 로그아웃, V7.4.2 계정을 빼면 끝남 | `AuthFlowTests` |
 | V8.2.2 본인 자료만 | `AuthAttackTests.onlyOwnDataIsReachable`, FastAPI 예제 |

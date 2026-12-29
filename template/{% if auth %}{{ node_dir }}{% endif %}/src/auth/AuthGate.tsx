@@ -7,7 +7,7 @@ import { GoogleButton, KakaoButton } from "./ProviderButtons";
 const ERRORS: Record<string, string> = {
 	denied: "허용된 계정이 아닙니다. 운영자에게 계정 등록을 부탁하세요.",
 	failed: "로그인하지 못했습니다. 다시 시도하세요.",
-	limited: "로그인 시도가 너무 많습니다. 한 시간 뒤에 다시 시도하세요.",
+	limited: "시도가 너무 많아 잠시 막았습니다. 몇 분 뒤에 다시 시도하세요.",
 };
 
 /**

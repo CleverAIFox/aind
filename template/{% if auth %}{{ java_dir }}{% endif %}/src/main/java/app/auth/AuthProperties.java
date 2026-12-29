@@ -25,7 +25,7 @@ public record AuthProperties(
   /** 저장소가 소유한 {@code application.yaml}에 없는 값은 기본값을 쓴다. 템플릿 갱신은 그 파일을 덮지 않아, 새로 생긴 값이 없을 수 있다. */
   public AuthProperties {
     if (limits == null) {
-      limits = new Limits(100, 100, Duration.ofHours(1));
+      limits = new Limits(0, null, null, 0, null);
     }
     if (eventRetention == null) {
       eventRetention = Duration.ofDays(365);
@@ -33,13 +33,28 @@ public record AuthProperties(
   }
 
   /**
-   * 로그인 시도 제한. 넘으면 {@code window} 동안 막고 {@code limited}로 기록한다.
+   * 로그인 시도 제한(ASVS V6.3.1). 값이 없거나 0이면 기본값을 쓴다.
    *
-   * @param accountFailures 한 계정의 연속 거절 한도(NIST SP 800-63B-4: 100번 이하)
-   * @param ipFailures 한 접속 주소의 실패 한도
-   * @param window 실패를 세는 기간
+   * @param accountFailures 계정이 막히기 시작하는 연속 거절 수(기본 10, Microsoft Entra 스마트 잠금의 기본값)
+   * @param accountLock 처음 막는 시간(기본 1분, 같은 근거). 그 뒤 거절마다 두 배
+   * @param accountLockMax 막는 시간의 끝(기본 15분, Amazon Cognito의 최대 잠금 시간). 실패 사이가 이만큼 비면 다시 센다
+   * @param ipFailures 한 접속 주소가 {@code window} 안에 낼 수 있는 실패 수(기본 100)
+   * @param window 접속 주소의 실패를 세는 기간(기본 1시간)
    */
-  public record Limits(int accountFailures, int ipFailures, Duration window) {}
+  public record Limits(
+      int accountFailures,
+      Duration accountLock,
+      Duration accountLockMax,
+      int ipFailures,
+      Duration window) {
+    public Limits {
+      accountFailures = accountFailures > 0 ? accountFailures : 10;
+      accountLock = accountLock != null ? accountLock : Duration.ofMinutes(1);
+      accountLockMax = accountLockMax != null ? accountLockMax : Duration.ofMinutes(15);
+      ipFailures = ipFailures > 0 ? ipFailures : 100;
+      window = window != null ? window : Duration.ofHours(1);
+    }
+  }
 
   /** 지금 약관. 판이 바뀌면 다시 동의를 받는다. */
   public record Terms(String version, String url) {}

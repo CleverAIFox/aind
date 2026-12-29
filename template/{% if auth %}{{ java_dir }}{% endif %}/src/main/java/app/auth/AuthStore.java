@@ -31,7 +31,8 @@ public class AuthStore {
   /** 허용 목록에 넣는다. 이미 있으면 그대로 둔다. */
   public void allow(String provider, String subject) {
     db.update(
-        "INSERT INTO auth_allowlist (provider, subject) VALUES (?, ?) ON CONFLICT DO NOTHING",
+        "INSERT INTO auth_allowlist (provider, subject) VALUES (?, ?)"
+            + " ON CONFLICT (provider, subject) DO UPDATE SET added_at = now()",
         provider,
         subject);
   }
@@ -124,34 +125,60 @@ public class AuthStore {
   }
 
   /**
-   * 한 계정의 연속 실패 수: {@code since} 뒤, 그 계정의 마지막 로그인 뒤의 거절(denied)과 제한(limited)은 세지 않는다. 제한은 세지 않아야 막힌
-   * 동안 기록이 한도를 늘리지 않는다.
+   * 한 계정의 거절(denied) 시각들(오래된 것부터, 최근 1000개). 마지막 로그인과 허용 목록에 넣은 때 가운데 늦은 것 뒤만 본다. 허용 목록에 넣으면 그 전의
+   * 거절은 세지 않으므로 바로 풀린다. 제한(limited)은 세지 않는다. 막힌 동안의 시도가 막는 시간을 늘리지 않게 한다.
    */
-  public int accountFailures(String provider, String subject, Instant since) {
-    Integer n =
-        db.queryForObject(
-            "SELECT count(*) FROM auth_event WHERE provider = ? AND subject = ? AND kind = 'denied'"
-                + " AND at > greatest(?, coalesce((SELECT max(at) FROM auth_event"
-                + " WHERE provider = ? AND subject = ? AND kind = 'login'), '-infinity'))",
-            Integer.class,
-            provider,
-            subject,
-            Timestamp.from(since),
-            provider,
-            subject);
-    return n == null ? 0 : n;
+  public List<Instant> accountFailureTimes(String provider, String subject) {
+    return db.query(
+        "SELECT at FROM (SELECT at FROM auth_event WHERE provider = ? AND subject = ?"
+            + " AND kind = 'denied' AND at > greatest("
+            + " coalesce((SELECT max(at) FROM auth_event WHERE provider = ? AND subject = ?"
+            + " AND kind = 'login'), '-infinity'),"
+            + " coalesce((SELECT added_at FROM auth_allowlist WHERE provider = ? AND subject = ?),"
+            + " '-infinity'))"
+            + " ORDER BY at DESC LIMIT 1000) recent ORDER BY at",
+        (rs, i) -> rs.getTimestamp(1).toInstant(),
+        provider,
+        subject,
+        provider,
+        subject,
+        provider,
+        subject);
   }
 
-  /** 한 접속 주소의 실패 수({@code since} 뒤의 거절과 실패). */
-  public int ipFailures(String ip, Instant since) {
-    Integer n =
-        db.queryForObject(
-            "SELECT count(*) FROM auth_event WHERE ip = ? AND kind IN ('denied', 'failed')"
-                + " AND at > ?",
-            Integer.class,
+  /**
+   * 한 접속 주소가 막힌 때: {@code since} 뒤의 실패(거절과 실패)가 {@code limit}개 이상이면, 한도를 채운 실패({@code limit}번째로 최근
+   * 것)의 시각. 모자라면 비어 있다.
+   */
+  public Optional<Instant> ipBlockedSince(String ip, Instant since, int limit) {
+    return db
+        .query(
+            "SELECT at FROM auth_event WHERE ip = ? AND kind IN ('denied', 'failed') AND at > ?"
+                + " ORDER BY at DESC OFFSET ? LIMIT 1",
+            (rs, i) -> rs.getTimestamp(1).toInstant(),
             ip,
-            Timestamp.from(since));
-    return n == null ? 0 : n;
+            Timestamp.from(since),
+            limit - 1)
+        .stream()
+        .findFirst();
+  }
+
+  /** 제한을 기록한다. 같은 계정(계정이 없으면 같은 접속 주소)에 {@code since} 뒤의 제한 기록이 이미 있으면 남기지 않는다. 막힌 기간마다 한 줄이다. */
+  public void limitedOnce(String provider, String subject, String ip, String agent, Instant since) {
+    db.update(
+        "INSERT INTO auth_event (kind, provider, subject, ip, user_agent)"
+            + " SELECT 'limited', ?, ?, ?, ? WHERE NOT EXISTS (SELECT 1 FROM auth_event"
+            + " WHERE kind = 'limited' AND at >= ? AND (CASE WHEN ?::text IS NULL"
+            + " THEN provider IS NULL AND ip = ? ELSE provider = ? AND subject = ? END))",
+        provider,
+        subject,
+        ip,
+        agent,
+        Timestamp.from(since),
+        provider,
+        ip,
+        provider,
+        subject);
   }
 
   /** 본인의 로그인 기록(최근 것부터 {@code limit}개). */
