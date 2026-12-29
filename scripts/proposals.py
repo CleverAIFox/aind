@@ -53,7 +53,8 @@ FIX = re.compile(r"^fix(?:\(([^)]+)\))?!?:")
 PREVENTED = Path(__file__).resolve().parent / "prevented.json"
 # PR 본문 「계기가 된 실패」 칸의 vault 실패 기록 링크
 CAUSE = re.compile(r"## 계기가 된 실패\s*\n(.*?)(?=\n## |\Z)", re.S)
-INCIDENT = re.compile(r"CleverAIFox/vault/blob/main/(50-incidents/[^)\s]+\.md)")
+# 실패 기록 노트(``/blob/<가지>/50-incidents/…md``). 저장소 이름은 코드에 쓰지 않는다.
+INCIDENT = re.compile(r"/blob/[^/\s]+/(50-incidents/[^)\s]+\.md)")
 WAITING: list[str] = []
 # 느슨하게 하자는 말이 들어간 제안은 만들지 않는다(승인 구역, ADR-0017).
 LOOSEN = re.compile(r"끄|약화|건너뛰|우회|권한을 넓|룰셋을 풀")

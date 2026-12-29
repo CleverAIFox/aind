@@ -495,3 +495,12 @@ def test_blind_compare_hides_then_reveals(
     assert blind_compare.reveal("가") == 0
     result = json.loads((tmp_path / "c/result.json").read_text("utf-8"))
     assert result["author"] == key["가"]
+
+
+def test_cause_reads_incident_link_only_in_its_section() -> None:
+    """원인은 「계기가 된 실패」 칸의 실패 기록 링크뿐이다. 다른 칸은 보지 않는다."""
+    link = "https://github.com/o/notes/blob/main/50-incidents/a b.md"
+    body = f"## 근거\n\n[x]({link})\n\n## 계기가 된 실패\n\n없음: 새 기능\n"
+    assert proposals.cause(body) is None
+    body = f"## 계기가 된 실패\n\n[실패]({link.replace(' ', '%20')})\n\n## 다음\n"
+    assert proposals.cause(body) == "50-incidents/a%20b.md"
