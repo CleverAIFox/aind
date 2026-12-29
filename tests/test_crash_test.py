@@ -77,3 +77,24 @@ def test_temporary_files_stay_in_given_folder(
 ) -> None:
     run(tmp_path, monkeypatch, "")
     assert list(tmp_path.iterdir()) == [], "시험이 끝나면 임시 폴더를 지운다"
+
+
+LATE = Path(__file__).with_name("crash_example") / "late_commit.py"
+
+
+def test_late_commit_example_passes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """거절 뒤 한 번 더 물으면 뒤늦게 도착한 커밋을 성공으로 이어 간다."""
+    monkeypatch.setenv("DEFECT", "")
+    assert crash_test.check(LATE, work=tmp_path) == []
+
+
+def test_believing_first_absent_is_caught(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """처음 물은 「없다」를 믿고 거절로 끝내면 올린 곡을 지운다(ptah#71)."""
+    monkeypatch.setenv("DEFECT", "believe_absent")
+    problems = crash_test.check(LATE, work=tmp_path)
+    assert any("커밋 보낸 뒤, 답 받기 앞" in p for p in problems), problems
+    assert any("DB에는 있는데 올린 곡이 지워짐" in p for p in problems), problems
