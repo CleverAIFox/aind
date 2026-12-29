@@ -1,0 +1,18 @@
+# 서버 간 JWT 검증 예제(aind#78). FastAPI 서비스에 service_auth.py를 옮겨 쓴다.
+[project]
+name = "auth-fastapi-example"
+version = "0"
+requires-python = ">=3.13"
+dependencies = [
+    "fastapi>=0.170.1",
+    "httpx2>=2.18.4",
+    "pyjwt[crypto]>=2.15.1",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.uv]
+package = false

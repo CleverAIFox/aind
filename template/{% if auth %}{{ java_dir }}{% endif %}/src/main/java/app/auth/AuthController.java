@@ -1,6 +1,8 @@
 package app.auth;
 
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpSession;
+import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -35,6 +37,17 @@ public class AuthController {
                 "version", terms.version(),
                 "url", terms.url(),
                 "agreed", store.agreed(account, terms.version())));
+  }
+
+  /** 본인의 로그인 기록(최근 50개): 무엇을, 언제, 어디서, 어느 브라우저로(ASVS V16.2.1). */
+  @GetMapping("/events")
+  public List<Map<String, Object>> events(HttpServletRequest request) {
+    account(request);
+    HttpSession session = request.getSession();
+    return store.events(
+        (String) session.getAttribute(Sessions.PROVIDER),
+        (String) session.getAttribute(Sessions.SUBJECT),
+        50);
   }
 
   /** 지금 판의 약관에 동의한다(판과 시각을 남긴다). */

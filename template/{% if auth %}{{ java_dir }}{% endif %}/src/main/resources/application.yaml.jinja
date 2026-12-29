@@ -58,3 +58,12 @@ auth:
     key-id: ${ {{- P }}_JWT_KEY_ID:k1}
     private-key: ${ {{- P }}_JWT_PRIVATE_KEY}
     public-key: ${ {{- P }}_JWT_PUBLIC_KEY}
+  # 로그인 시도 제한(ASVS V6.3.1). 계정: NIST SP 800-63B-4는 연속 실패를 100번 이하로 둔다.
+  # 접속 주소: 공식 기준을 찾지 못해 계정과 같은 값을 쓴다. window 동안 센다.
+  limits:
+    account-failures: 100
+    ip-failures: 100
+    window: 1h
+  # 로그인 기록을 두는 기간. 지나면 지운다(개인정보 보호법 제21조). 정보주체의 로그인 기록에 정해진 기간은
+  # 없다. 개인정보의 안전성 확보조치 기준 제8조(취급자 접속기록 1년 이상)의 값을 빌렸다.
+  event-retention: 365d

@@ -9,7 +9,8 @@
 | 로그인, 허용 목록, 세션, 로그아웃, 기록, 약관 동의, 서버 간 JWT | `src/main/java/app/auth/` | 템플릿(갱신 때 바뀐다) |
 | 인증 표(`auth_`로 시작, 기록 표 `auth_schema_history`) | `src/main/resources/auth/db/` | 템플릿 |
 | 시험(Testcontainers, CI는 서비스 컨테이너) | `src/test/java/app/auth/` | 템플릿 |
-| 로그인·약관 화면 | 화면 폴더의 `src/auth/` | 템플릿 |
+| 로그인·약관 화면, 로그인 기록 화면(`LoginHistory`) | 화면 폴더의 `src/auth/` | 템플릿 |
+| 받는 서비스의 JWT 검증 예제(FastAPI) | `examples/auth-fastapi/` | 템플릿 |
 | `build.gradle.kts`, `settings.gradle.kts`, `application.yaml`, `app/Application.java` | Java 폴더 | 저장소(갱신 때 덮지 않는다) |
 
 정해진 것(사용자 결정 2026-12-28):
@@ -18,6 +19,17 @@
 - 약관 동의 기록은 첫 판에 넣었다.
 - 시험은 로컬에서 Testcontainers, CI에서 서비스 컨테이너를 쓴다.
 - 로그인을 끄는 설정은 개발 환경에도 두지 않는다.
+
+쿠키 이름, 시도 제한, 기록 보관, 키 교체는 aind ADR-0023(제안)에 적었다.
+
+| 정할 값 | 기본값 | 근거 |
+| --- | --- | --- |
+| `auth.limits.account-failures` | 100 | NIST SP 800-63B-4: 계정의 연속 실패는 100번 이하 |
+| `auth.limits.ip-failures` | 100 | 공식 근거를 찾지 못했다. 한 주소 뒤에 사람이 많으면 올린다 |
+| `auth.limits.window` | 1h | 위 두 값을 세는 기간이자 막는 기간 |
+| `auth.event-retention` | 365d | 정보주체의 기록에 정해진 기간은 없다. 개인정보의 안전성 확보조치 기준 제8조(취급자 접속기록 1년 이상)의 값을 빌렸다. 지나면 지운다(개인정보 보호법 제21조) |
+
+`application.yaml`에 값이 없으면 코드의 기본값을 쓴다.
 
 ## 처음 한 번
 
@@ -61,36 +73,70 @@ export default function App() {
 ```
 
 - 화면을 빌드하면(`pnpm run build`) Spring Boot가 같은 주소(`http://localhost:8080`)로 내보낸다.
-- 세션 쿠키는 늘 `Secure`다. `http://localhost`에서도 브라우저가 쿠키를 저장하고 보내야 로그인이 된다. `Secure`를 끄는 설정은 두지 않는다.
-  - Safari 27.3(macOS 27.3)은 `http://localhost`에서 `Secure` 쿠키를 저장하고 보낸다(2026-12-29 확인).
-  - 옛 Safari는 저장하지 않는다고 보고됐다(WebKit [232088](https://bugs.webkit.org/show_bug.cgi?id=232088), [281149](https://bugs.webkit.org/show_bug.cgi?id=281149)). 두 버그는 아직 열려 있다. 로그인 뒤 다시 로그인 화면이 나오면 Safari를 올리거나, 개발은 Chrome이나 Firefox로 한다.
+- 세션 쿠키 이름은 `__Host-SESSION`이고 늘 `Secure`다. `http://localhost`에서도 브라우저가 쿠키를 저장하고 보내야 로그인이 된다. `Secure`를 끄는 설정은 두지 않는다.
+  - 개발은 Chrome이나 Firefox로 한다. Chrome 159는 `http://localhost`에서 `__Host-` 쿠키를 저장하고 보낸다(2026-12-29 확인).
+  - Safari 27.3(macOS 27.3)은 `http://localhost`에서 접두어 없는 `Secure` 쿠키는 받지만 `__Host-`·`__Secure-` 쿠키는 받지 않는다(2026-12-29 확인). Safari로 로그인하면 다시 로그인 화면이 나온다. Safari로 봐야 하면 HTTPS로 연다.
+  - 관련 WebKit 버그 [232088](https://bugs.webkit.org/show_bug.cgi?id=232088), [281149](https://bugs.webkit.org/show_bug.cgi?id=281149)는 아직 열려 있다.
   - `127.0.0.1`이 아니라 `localhost`로 연다. 제공자에 등록한 주소와 같아야 한다.
 - `/api/`는 로그인과 약관 동의를 마친 요청만 받는다. 로그인 전에는 401, 동의 전에는 403 `terms_required`다.
 - 화면의 검사는 안내일 뿐이다. 막는 것은 서버다.
+- 밝기는 OS 설정을 따른다. `AuthGate`가 `src/fox-theme.ts`를 불러 `<html>`에 `.dark`를 붙이고 뗀다. `<html data-theme="light">`나 `"dark"`로 고정할 수 있다.
+- 본인의 로그인 기록은 `<LoginHistory />`(`src/auth/LoginHistory.tsx`)를 설정 화면 등에 놓아 보인다.
+
+## 본인 자료만 주기
+
+자료를 돌려주거나 바꾸기 전에 주인을 세션의 계정 번호와 견준다. 주소나 본문의 번호를 믿지 않는다.
+
+```java
+Note note = notes.find(id);
+Sessions.requireOwner(request, note.accountId()); // 다르면 403, 로그인 전이면 401
+```
 
 ## 다른 서비스 부르기
 
 `ServiceTokens.interceptor()`를 RestClient에 붙이면 요청마다 JWT가 실린다.
 
 - 알고리즘은 ES256이고 수명은 5분 이하다. `kid`, `iss`, `aud`, `sub`(계정 번호)를 넣는다.
-- 받는 쪽(FastAPI 등)은 공개 키로 서명을 검증하고, `iss`, `aud`, `exp`를 확인한다. 이 연결은 그 저장소의 몫이다.
+- 받는 쪽(FastAPI 등)은 공개 키로 서명을 검증하고, `iss`, `aud`, `exp`를 확인한다. `examples/auth-fastapi/service_auth.py`를 옮겨 쓴다. 알고리즘을 ES256으로 고정하고(`none`, HS256을 거절), `kid`로 키를 고른다.
+
+키 교체(옛 키 `k1` → 새 키 `k2`):
+
+1. 새 키 쌍을 만든다(위 「처음 한 번」의 `openssl`). 받는 서비스의 `AUTH_JWT_PUBLIC_KEYS`에 `k2`의 공개 키를 더해 배포한다. `k1`과 `k2`가 함께 통한다.
+2. 이 저장소의 `<저장소>_JWT_KEY_ID`를 `k2`로, `<저장소>_JWT_PRIVATE_KEY`·`<저장소>_JWT_PUBLIC_KEY`를 새 키로 바꾸고 다시 켠다. 이미 나간 `k1` 토큰은 수명(5분) 안에서 계속 통한다.
+3. 5분 30초(수명과 시계 차이)가 지나면 받는 서비스에서 `k1`을 뺀다.
+
+순서를 바꾸면(2를 1보다 먼저) 받는 서비스가 새 토큰을 거절한다.
 - JWT는 브라우저 응답과 큐 메시지에 싣지 않는다.
 
 ## 시험이 보는 것
 
 `./gradlew build`가 돈다(로컬은 Docker로 PostgreSQL·Redis를 띄운다).
 
-- 허용 목록에 없는 계정은 거절되고 기록된다.
+- 허용 목록에 없는 계정은 거절되고 기록된다. 허용 목록에서 빼면 다음 요청부터 막힌다.
+- 로그인하면 세션 번호가 바뀌고, 로그인 전 번호로는 못 들어온다.
+- 계정과 접속 주소마다 실패가 한도를 넘으면 막고 `limited`로 기록한다.
+- 남의 자료 번호로는 403이다.
+- 기록마다 언제, 어디서, 어느 브라우저로, 누가, 무엇을이 남고, 본인 기록만 보인다. 보관 기간이 지난 기록은 지워진다.
 - 세션 없는 모든 주소는 401이나 로그인 화면이다.
 - 브라우저 응답에 JWT가 없다.
 - 로그인을 끄는 설정이 없다.
 - 로그아웃한 쿠키로는 못 들어온다.
-- 세션 쿠키는 `HttpOnly`, `Secure`, `SameSite=Lax`다.
+- 세션 쿠키는 `__Host-SESSION`이고 `HttpOnly`, `Secure`, `SameSite=Lax`다.
 - 제공자로 보내는 요청에 `state`와 PKCE가 붙고, 바뀐 `state`는 실패한다.
 - 30분·8시간 만료가 지켜진다.
 - 약관 동의 전에는 API가 막힌다.
-- JWT는 ES256이고 5분 이하다.
+- JWT는 ES256이고 5분 이하다. FastAPI 예제가 그 토큰을 받고, 키 교체 중 두 키를 받고, 바꿔치기한 알고리즘·만료·다른 받는 쪽을 거절한다.
 
-ASVS 5.0.0 후보 가운데 V3.3.1·V3.3.2·V3.3.4·V7.4.1·V10.1.2·V10.2.1을 다룬다.
+ADR-0012의 ASVS 5.0.0 후보를 모두 다룬다. 해당 없는 후보는 없다.
 
-뒤로 미룬 것(설계안): 시도 제한, 기록 보는 화면, JWT 키 교체 절차, 본인 정보 검사, 나머지 ASVS 후보.
+| 항목 | 시험 |
+| --- | --- |
+| V3.3.1·V3.3.2·V3.3.4 쿠키 | `AuthFlowTests`, `AuthAttackTests.sessionCookieUsesHostPrefix` |
+| V6.3.1 시도 제한 | `AuthAttackTests.accountIsLimited…`, `addressIsLimited…` |
+| V7.2.4 로그인 때 새 세션 | `AuthAttackTests.loginIssuesNewSession…` |
+| V7.4.1 로그아웃, V7.4.2 계정을 빼면 끝남 | `AuthFlowTests` |
+| V8.2.2 본인 자료만 | `AuthAttackTests.onlyOwnDataIsReachable`, FastAPI 예제 |
+| V10.1.2·V10.2.1 OAuth 흐름 위조 | `AuthFlowTests`(state, PKCE) |
+| V16.3.1·V16.2.1 인증 기록과 그 내용 | `AuthAttackTests.loginIssuesNewSessionAndRecordsWhoWhenWhere`, `deniedLoginThroughRealFlowIsRecorded` |
+
+시험은 이 기기 안의 가짜 카카오(`AuthTestBase.PROVIDER`)로 실제 로그인 흐름을 끝까지 돌린다.

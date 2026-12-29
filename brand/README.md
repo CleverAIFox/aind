@@ -56,6 +56,7 @@ CleverFox-Agent는 `build.py`의 `AGENT_SVG`가 원본이다. 색 가운데 `tok
 - 바탕과 글씨는 늘 같은 컴포넌트의 짝으로 쓴다. 예: `--c-button-primary-bg`와 `--c-button-primary-text`.
 - 다크 모드는 의미 층만 바뀐다. 컴포넌트와 화면 코드는 그대로다.
 - 다크 모드를 기본으로 강제하지 않는다. OS 설정을 따른다. `<html data-theme="light">`나 `"dark"`로 고정할 수 있다.
+- shadcn/ui 화면은 템플릿의 `src/fox-theme.ts`가 OS 설정과 `data-theme`을 보고 `<html>`에 `.dark`를 붙인다. 화면의 진입 파일에서 `import "./fox-theme";`로 한 번 부른다(인증 스타터는 `AuthGate`가 부른다).
 
 ## 테마 위계
 
@@ -68,7 +69,7 @@ CleverFox-Agent는 `build.py`의 `AGENT_SVG`가 원본이다. 색 가운데 `tok
 - 공통의 작은 변경(토큰 값만 바뀌고 이름과 층은 같음)은 템플릿 갱신으로 그대로 물려받는다.
 - 공통의 큰 변경(토큰이 빠지거나 이름·뜻이 바뀜, 층 구조가 바뀜)은 aind가 그 판을 낼 때 프로젝트마다 다시 보기 이슈를 연다.
 - 토큰(MIT)은 copier 템플릿으로 주고 Renovate가 퍼뜨린다. 로고는 모든 권리를 보유한 파일이라 복사하지 않고 aind `brand/logo/`의 파일을 태그를 고정한 주소로 링크한다.
-- 간격 토큰은 아직 `tokens.json`에 없다. 인증 스타터(CleverAIFox/aind#78)가 토큰을 처음 받아 쓸 때 더한다.
+- 간격 토큰은 `tokens.json`의 `space`다. 단위는 Tailwind CSS의 `--spacing` 기본값(0.25rem)과 같다. `tokens.css`에는 `--space-`로, 여우 테마에는 `--spacing`으로 간다(aind#78).
 
 ## 화면 테마(shadcn/ui)
 

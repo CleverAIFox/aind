@@ -33,6 +33,28 @@ export async function send(path: string): Promise<Response> {
 	});
 }
 
+/** 로그인 기록 한 줄: 무엇을, 언제, 어디서, 어느 브라우저로. */
+export type AuthEvent = {
+	kind:
+		| "login"
+		| "denied"
+		| "failed"
+		| "logout"
+		| "expired"
+		| "revoked"
+		| "limited";
+	at: string;
+	ip: string | null;
+	agent: string | null;
+};
+
+/** 본인의 최근 로그인 기록(최근 것부터 50개). */
+export async function events(): Promise<AuthEvent[]> {
+	const res = await fetch("/api/auth/events", { credentials: "same-origin" });
+	if (!res.ok) throw new Error(`로그인 기록을 읽지 못했습니다(${res.status})`);
+	return (await res.json()) as AuthEvent[];
+}
+
 /** 지금 판의 약관에 동의한다. */
 export async function agree(): Promise<void> {
 	const res = await send("/api/auth/terms");

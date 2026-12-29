@@ -29,12 +29,11 @@
 	line-height: 20px;
 }
 
-@media (prefers-color-scheme: dark) {
-	.auth-google {
-		border-color: #8e918f;
-		background: #131314;
-		color: #e3e3e3;
-	}
+/* 어두운 화면은 OS 설정이 아니라 .dark를 따른다(fox-theme.ts가 OS 설정과 data-theme으로 붙인다) */
+.dark .auth-google {
+	border-color: #8e918f;
+	background: #131314;
+	color: #e3e3e3;
 }
 
 .auth-google svg {

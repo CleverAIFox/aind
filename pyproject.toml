@@ -16,6 +16,9 @@ dev = [
   "rust-just>=1.59",
   "ruff>=0.17",
   "sqlglot==30.41.0",
+  "fastapi>=0.170.1",
+  "pyjwt[crypto]>=2.15.1",
+  "httpx2>=2.18.4",
 ]
 
 [tool.uv]

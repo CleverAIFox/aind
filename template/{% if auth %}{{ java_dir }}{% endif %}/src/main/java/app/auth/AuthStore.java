@@ -1,6 +1,9 @@
 package app.auth;
 
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
@@ -118,6 +121,52 @@ public class AuthStore {
             + " ON CONFLICT DO NOTHING",
         account,
         version);
+  }
+
+  /**
+   * 한 계정의 연속 실패 수: {@code since} 뒤, 그 계정의 마지막 로그인 뒤의 거절(denied)과 제한(limited)은 세지 않는다. 제한은 세지 않아야 막힌
+   * 동안 기록이 한도를 늘리지 않는다.
+   */
+  public int accountFailures(String provider, String subject, Instant since) {
+    Integer n =
+        db.queryForObject(
+            "SELECT count(*) FROM auth_event WHERE provider = ? AND subject = ? AND kind = 'denied'"
+                + " AND at > greatest(?, coalesce((SELECT max(at) FROM auth_event"
+                + " WHERE provider = ? AND subject = ? AND kind = 'login'), '-infinity'))",
+            Integer.class,
+            provider,
+            subject,
+            Timestamp.from(since),
+            provider,
+            subject);
+    return n == null ? 0 : n;
+  }
+
+  /** 한 접속 주소의 실패 수({@code since} 뒤의 거절과 실패). */
+  public int ipFailures(String ip, Instant since) {
+    Integer n =
+        db.queryForObject(
+            "SELECT count(*) FROM auth_event WHERE ip = ? AND kind IN ('denied', 'failed')"
+                + " AND at > ?",
+            Integer.class,
+            ip,
+            Timestamp.from(since));
+    return n == null ? 0 : n;
+  }
+
+  /** 본인의 로그인 기록(최근 것부터 {@code limit}개). */
+  public List<Map<String, Object>> events(String provider, String subject, int limit) {
+    return db.queryForList(
+        "SELECT kind, at, ip, user_agent AS agent FROM auth_event"
+            + " WHERE provider = ? AND subject = ? ORDER BY at DESC, event_id DESC LIMIT ?",
+        provider,
+        subject,
+        limit);
+  }
+
+  /** 보관 기간이 지난 기록을 지운다. 지운 줄 수. */
+  public int purgeEvents(Instant before) {
+    return db.update("DELETE FROM auth_event WHERE at < ?", Timestamp.from(before));
   }
 
   /** 로그인 기록 한 줄. */

@@ -40,14 +40,17 @@ CREATE TABLE auth_terms_agreement (
   PRIMARY KEY (account_id, version)
 );
 
--- 로그인 기록: 성공, 허용 목록 거절, 실패, 로그아웃, 세션 만료
+-- 로그인 기록: 성공, 허용 목록 거절, 실패, 로그아웃, 세션 만료, 허용 목록에서 빠짐, 시도 제한
+-- 보관 기간(auth.event-retention)이 지나면 지운다(EventRetention)
 CREATE TABLE auth_event (
   event_id   bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at         timestamptz NOT NULL DEFAULT now(),
-  kind       text NOT NULL CHECK (kind IN ('login', 'denied', 'failed', 'logout', 'expired', 'revoked')),
+  kind       text NOT NULL CHECK (kind IN ('login', 'denied', 'failed', 'logout', 'expired', 'revoked', 'limited')),
   provider   text,
   subject    text,
   ip         text,
   user_agent text
 );
 CREATE INDEX auth_event_at ON auth_event (at);
+CREATE INDEX auth_event_who ON auth_event (provider, subject, at);
+CREATE INDEX auth_event_ip ON auth_event (ip, at);
