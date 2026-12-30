@@ -157,6 +157,8 @@ def criteria(repo: Path, **over) -> None:
     c = {
         "max_error_rate": 0.05,
         "max_human_share": 0.9,
+        "min_wrong_called_wrong": 0.8,
+        "min_right_called_right": 0.8,
         "configs": ["fake", "yes"],
         "thresholds": [0.5, 0.95],
         "rates": [0.0, 0.5],
@@ -257,8 +259,11 @@ def screen(repo: Path):
 
 
 def get(url: str) -> str:
-    """화면 한 장."""
-    return urllib.request.urlopen(url, timeout=5).read().decode()
+    """화면 한 장(400이어도 본문)."""
+    try:
+        return urllib.request.urlopen(url, timeout=5).read().decode()
+    except urllib.error.HTTPError as e:
+        return e.read().decode()
 
 
 def post(url: str, item_id: str, label: str) -> int:
@@ -412,16 +417,19 @@ def test_search_needs_criteria_first_and_locks_it(repo: Path) -> None:
     yes = [x for x in found["rows"] if x["config"] == "yes" and x["rate"] == 0]
     assert yes and not any(x["ok"] for x in yes), "늘 맞음인 판정자가 기준을 넘었다"
     assert chosen["config"] == "fake"  # 늘 맞음인 판정자는 기준을 넘지 못한다
-    assert chosen["missed_p95"] <= 0.05
+    assert chosen["missed_draw_p95"] <= 0.05
     criteria(repo, max_error_rate=0.5)
     r = human(repo, "search", "example")
     assert r.returncode == 1 and "바꾸지 않는다" in r.stderr
 
 
 def test_final_once_and_writes_score_with_families(repo: Path) -> None:
-    """최종 확인은 한 번만, 점수 파일에 두 계열이 있고 score-check를 지난다."""
+    """최종 확인은 한 번만, 점수 파일에 두 계열이 있고 score-check를 지난다.
+
+    최종 진짜가 3개뿐이라 하나도 놓치지 않아도 상한이 약 0.63이므로 기준을 넓게 둔다.
+    """
     ready(repo)
-    criteria(repo)
+    criteria(repo, max_error_rate=0.7)
     assert human(repo, "search", "example").returncode == 0
     r = human(repo, "final", "example")
     assert r.returncode == 0, r.stdout + r.stderr
@@ -629,3 +637,238 @@ def test_layer_off_has_no_human_files(tmp_path: Path) -> None:
     run_copy(str(ROOT), dst, data=data, defaults=True, vcs_ref="HEAD", quiet=True)
     assert not (dst / "scripts/judge_human.py").exists()
     assert not (dst / "scripts/judge_ollama.py").exists()
+
+
+# 2026-12-30 고침: 늘 같은 답인 판정자, 표본 크기, 키보드와 고치기, 「모르겠음」.
+
+# 늘 틀림이라고 하는 가짜(맞는 것을 하나도 맞다고 하지 않는다).
+NO = """import json, sys
+q = json.load(sys.stdin)
+cites = [{"source": q["evidence"][0]["source"], "quote": q["evidence"][0]["text"][:4]}]
+print(json.dumps({"label": "틀림", "citations": cites, "confidence": 0.99}))
+"""
+
+
+def big(repo: Path) -> None:
+    """진짜 200개(틀린 것 6개)와 가짜 100개를 판정하고 최종 100개로 나눈다."""
+    data = repo / "data"
+    real, planted = [], []
+    for n in range(200):
+        text = f"근거 문장 {n}번은 이렇다"
+        out = f"지어낸 말 {n}" if n in (3, 40, 77, 101, 150, 199) else f"문장 {n}번"
+        ev = [{"source": "doc", "text": text}]
+        real.append({"id": f"r{n}", "fields": {"output": out}, "evidence": ev})
+    for n in range(100):
+        ev = [{"source": "doc", "text": f"가짜 근거 {n}은 이렇다"}]
+        out = f"일부러 틀린 말 {n}"
+        planted.append({"id": f"p{n}", "fields": {"output": out}, "evidence": ev})
+    for name, rows in (("real_big", real), ("planted_big", planted)):
+        (data / f"{name}.jsonl").write_text(
+            "".join(json.dumps(r, ensure_ascii=False) + "\n" for r in rows), "utf-8"
+        )
+    r = human(
+        repo, "build", "example", "data/real_big.jsonl", "data/planted_big.jsonl",
+        "--seed", "11",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
+    label_all(repo)
+    assert human(repo, "split", "example", "--seed", "5").returncode == 0
+    for name, code in (("fake", FAKE), ("yes", YES), ("no", NO)):
+        config(repo, name, code)
+        assert human(repo, "ask", "example", name).returncode == 0
+
+
+def big_criteria(repo: Path, configs: list[str], **over) -> None:
+    """재현 기준: max_error_rate 0.05, 두 비율의 최저값."""
+    base = {
+        "configs": configs,
+        "max_error_rate": 0.05,
+        "max_human_share": 1.0,
+        "thresholds": [0.5],
+        "rates": [0.0],
+        "min_wrong_called_wrong": 0.8,
+        "min_right_called_right": 0.8,
+    }
+    criteria(repo, **(base | over))
+
+
+@pytest.mark.parametrize("name", ["yes", "no"])
+def test_always_same_judge_fails_search(repo: Path, name: str) -> None:
+    """늘 맞음(틀린 것 0% 잡음)과 늘 틀림(맞는 것 0%)은 search에서 떨어진다."""
+    big(repo)
+    big_criteria(repo, [name])
+    r = human(repo, "search", "example")
+    assert r.returncode == 1, r.stdout
+    found = json.loads((repo / HUMAN / "search.json").read_text("utf-8"))
+    assert found["chosen"] is None
+
+
+def test_criteria_needs_two_rate_floors(repo: Path) -> None:
+    """두 비율의 최저값이 없는 기준으로는 탐색하지 않는다."""
+    big(repo)
+    criteria(repo, configs=["fake"])
+    c = json.loads((repo / HUMAN / "criteria.json").read_text("utf-8"))
+    c.pop("min_wrong_called_wrong")
+    (repo / HUMAN / "criteria.json").write_text(json.dumps(c), "utf-8")
+    r = human(repo, "search", "example")
+    assert r.returncode == 1 and "min_wrong_called_wrong" in r.stderr
+
+
+def test_final_checks_rate_floors_too(repo: Path) -> None:
+    """고른 조합이라도 최종 문제의 두 비율이 최저값 아래면 final에서 떨어진다."""
+    big(repo)
+    big_criteria(repo, ["fake"])
+    assert human(repo, "search", "example").returncode == 0
+    # 고른 설정의 명령만 늘 맞음으로 바꾼다(판은 그대로라 judged는 통과한다).
+    (repo / "fake.py").write_text(YES, "utf-8")
+    r = human(repo, "final", "example")
+    assert r.returncode == 1
+    score = json.loads((repo / HUMAN / "final-result.json").read_text("utf-8"))
+    assert score["pass"] is False
+    assert score["judge_rates"]["wrong_called_wrong"] == 0
+    assert "틀린 것을 틀렸다고 함" in r.stdout
+
+
+def test_wrong_caught_reported_for_planted_and_real(repo: Path) -> None:
+    """틀린 것을 잡은 비율을 가짜와 진짜로 나눠서도 적는다."""
+    big(repo)
+    out = human(repo, "measure", "example", "fake").stdout
+    assert "가짜" in out and "진짜의 틀린 것" in out
+    big_criteria(repo, ["fake"])
+    assert human(repo, "search", "example").returncode == 0
+    row = json.loads((repo / HUMAN / "search.json").read_text("utf-8"))["rows"][0]
+    rates = row["judge_rates"]
+    assert {"wrong_called_wrong_planted", "wrong_called_wrong_real"} <= set(rates)
+
+
+def test_draw_spread_is_named_as_such(repo: Path) -> None:
+    """흉내의 95% 값은 무작위로 뽑는 차례의 흔들림만 담는다고 이름과 설명이 말한다."""
+    big(repo)
+    big_criteria(repo, ["fake"])
+    assert human(repo, "search", "example").returncode == 0
+    row = json.loads((repo / HUMAN / "search.json").read_text("utf-8"))["rows"][0]
+    assert "missed_p95" not in row and "missed_draw_p95" in row
+    text = (repo / "scripts/judge_human.py").read_text("utf-8")
+    assert "문제 수가 적어서 생기는 불확실함은 담지 않는다" in text
+
+
+def test_final_uses_exact_binomial_upper_bound(repo: Path) -> None:
+    """final은 놓친 비율의 95% 한쪽 상한(정확 이항)이 기준 이하일 때만 통과한다.
+
+    진짜 67개에서 하나도 놓치지 않아도 상한은 1 - 0.05^(1/67) ≈ 0.0437이다.
+    """
+    big(repo)
+    big_criteria(repo, ["fake"], max_error_rate=0.04)
+    assert human(repo, "search", "example").returncode == 0
+    r = human(repo, "final", "example")
+    score = json.loads((repo / HUMAN / "final-result.json").read_text("utf-8"))
+    assert score["n_real"] == 67
+    assert score["missed_count"] == 0
+    assert abs(score["missed_upper_95"] - (1 - 0.05 ** (1 / 67))) < 1e-6
+    assert score["pass"] is False and r.returncode == 1
+
+
+def test_upper_bound_scales_with_random_review(repo: Path) -> None:
+    """무작위로 보는 몫 r만큼 놓칠 확률이 줄어든다: 상한 × (1 - r)."""
+    sys.path.insert(0, str(repo / "scripts"))
+    try:
+        import judge_human as jh  # type: ignore[import-not-found]
+    finally:
+        sys.path.pop(0)
+    assert abs(jh.binomial_upper(0, 67) - (1 - 0.05 ** (1 / 67))) < 1e-9
+    one = jh.binomial_upper(1, 67)
+    assert 0.06 < one < 0.075  # 정확 이항 상한(k=1, n=67)은 약 0.069
+    assert abs(jh.missed_upper(1, 67, 0.5) - one * 0.5) < 1e-12
+
+
+def test_screen_keys_without_modifier_and_no_accesskey(repo: Path, screen) -> None:
+    """1, 2, 3을 그냥 눌러 고른다(accesskey는 다른 키를 함께 눌러야 해 쓰지 않는다)."""
+    start, _ = screen
+    page = get(start())
+    assert "accesskey" not in page
+    assert "keydown" in page
+    for k, label in (("1", "맞음"), ("2", "틀림"), ("3", "모르겠음")):
+        assert f'"{k}": "{label}"' in page
+
+
+def test_screen_can_go_back_and_fix_with_record(repo: Path, screen) -> None:
+    """앞 문제로 돌아가 고칠 수 있고, 고친 기록이 남는다. 나눈 뒤에는 고치지 않는다."""
+    start, _ = screen
+    url = start()
+    first = shown_id(get(url))
+    assert post(url, first, "맞음") in (200, 303)
+    second = shown_id(get(url))
+    page = get(url + f"/edit?id={first}")
+    assert shown_id(page) == first and "지금 판정: 맞음" in page
+    assert post(url, first, "틀림") in (200, 303)
+    assert shown_id(get(url)) == second, "고친 뒤에는 하던 곳으로 돌아간다"
+    rows = [
+        json.loads(x)
+        for x in (repo / HUMAN / "labels.jsonl").read_text("utf-8").splitlines()
+    ]
+    assert rows[-1]["id"] == first and rows[-1]["label"] == "틀림"
+    assert rows[-1]["changed_from"] == "맞음"
+    assert len(rows) == 2, "앞 기록은 지우지 않는다"
+    assert "앞 문제" in get(url)
+
+
+def test_cannot_fix_after_split(repo: Path, screen) -> None:
+    """나눈 뒤에는 고치지 않는다(조정용의 정답과 최종 잠금이 흔들린다)."""
+    start, _ = screen
+    label_all(repo)
+    assert (
+        human(repo, "split", "example", "--seed", "3", "--final", "5").returncode == 0
+    )
+    url = start()
+    item = pool(repo)[0]["id"]
+    assert "나눈 뒤에는 고치지 않는다" in get(url + f"/edit?id={item}")
+    assert post(url, item, "틀림") == 400
+
+
+def test_unknown_label_is_counted_not_used(repo: Path) -> None:
+    """「모르겠음」은 정답으로 쓰지 않고 개수만 보고한다. 가짜의 정답은 그대로 틀림."""
+    big(repo)
+    items, k = pool(repo), key(repo)
+    real = [x["id"] for x in items if k[x["id"]]["origin"] == "real"][:4]
+    fake = [x["id"] for x in items if k[x["id"]]["origin"] == "planted"][:2]
+    shutil.rmtree(repo / HUMAN)
+    build_big_again(repo)
+    rows = []
+    for x in pool(repo):
+        unknown = x["id"] in real or x["id"] in fake
+        rows.append((x["id"], "모르겠음" if unknown else honest(x), "first"))
+    write_labels(repo, rows)
+    r = human(repo, "split", "example", "--seed", "5")
+    assert r.returncode == 0, r.stderr
+    assert "모르겠음" in r.stdout
+    for name, code in (("fake", FAKE),):
+        config(repo, name, code)
+        assert human(repo, "ask", "example", name).returncode == 0
+    m = human(repo, "measure", "example", "fake").stdout
+    assert "모르겠음으로 뺀 진짜" in m
+    rep = human(repo, "report", "example").stdout
+    assert "모르겠음 6개" in rep
+    sys.path.insert(0, str(repo / "scripts"))
+    try:
+        import judge_human as jh  # type: ignore[import-not-found]
+    finally:
+        sys.path.pop(0)
+    cwd = os.getcwd()
+    os.chdir(repo)
+    try:
+        truth = jh.Human("example").truth()
+    finally:
+        os.chdir(cwd)
+    for i in real:
+        assert i not in truth
+    for i in fake:
+        assert truth[i] == "틀림"
+
+
+def build_big_again(repo: Path) -> None:
+    """같은 seed로 큰 문제를 다시 만든다(판정 없이)."""
+    r = human(
+        repo, "build", "example", "data/real_big.jsonl", "data/planted_big.jsonl",
+        "--seed", "11",
+    )  # fmt: skip
+    assert r.returncode == 0, r.stderr
