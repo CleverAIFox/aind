@@ -1,0 +1,902 @@
+#!/usr/bin/env python3
+"""사람 판정 틀(aind ADR-0027): 사람이 먼저 판정하고, 나누고, 흉내 내어 줄이고, 한 번 확인한다.
+
+``just judge human <명령> <과제> ...``가 부른다(``scripts/judge.py``가 넘긴다).
+파일은 과제 묶음의 ``human/``(``judge/tasks/<과제>/human/``)에 둔다.
+
+- ``pool.jsonl``: 사람이 판정할 문제. 진짜와 가짜(일부러 틀리게 만든 것)를 섞고 번호를
+  새로 붙였다. 어느 것이 가짜인지 적지 않는다.
+- ``key.json``: 어느 문제가 가짜인지. 판정 화면은 이 파일을 읽지 않는다.
+- ``labels.jsonl``: 사람의 판정. 한 줄에 하나, 첫 판정(``first``)과 다시 묻기(``recheck``).
+- ``split.json``: 조정용과 최종으로 나눈 결과, seed, 최종의 지문(sha256, 잠금).
+- ``criteria.json``: 탐색 전에 사람이 적는 기준. 첫 탐색 때 지문을 남기고, 그 뒤 바뀌면 멈춘다.
+- ``configs/<설정>.json``: 판정 모델 설정(명부의 판정자와 같은 칸, 계열 포함).
+- ``judged-<설정>.jsonl``: 조정용 문제에 대한 판정 모델의 답.
+- ``search.json``: 조합 탐색 결과와 고른 조합.
+- ``final-result.json``: 최종 확인 결과. 한 번만 만든다. 점수 파일이다.
+- ``recheck.json``: 다시 묻기 문제와 낼 수 있는 날.
+
+정답은 이렇게 정한다. 가짜는 늘 「틀림」이다. 진짜는 사람의 첫 판정이다. 실제 오류율은
+진짜로만 잰다. 판정 모델은 틀린 것을 틀렸다고 한 비율과 맞는 것을 맞다고 한 비율을 따로 잰다.
+
+명령:
+    build <과제> <진짜.jsonl> <가짜.jsonl> --seed N [--real 200] [--planted 100]
+    label <과제> [--port 8765]        판정 화면(127.0.0.1). 멈췄다가 이어서 한다
+    split <과제> --seed N [--final 100]  조정용과 최종으로 나누고 최종을 잠근다
+    ask <과제> <설정>                  조정용 문제를 판정 모델에 묻는다
+    measure <과제> <설정>              조정용에서 판정 모델의 두 비율
+    simulate <과제> <설정> --threshold T --rate R [--draws N] [--seed N]
+    search <과제>                      criteria.json의 조합을 모두 흉내 내고 하나를 고른다
+    final <과제>                       고른 조합으로 최종 문제를 한 번 확인한다
+    recheck <과제> --seed N [--n 30] [--days 3]   다시 묻기 문제를 고른다
+    report <과제>                      진행, 실제 오류율, 가짜 찾기, 자기 일치도
+    score-check <점수 파일>            만든 모델과 채점 모델의 계열이 같으면 거부(#195)
+
+표준 라이브러리만 쓴다.
+"""
+
+from __future__ import annotations
+
+import argparse
+import html
+import json
+import random
+import subprocess
+import sys
+import tempfile
+from datetime import UTC, date, datetime, timedelta
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import judge as jd  # noqa: E402
+
+LABELS = ["맞음", "틀림"]
+WRONG = "틀림"
+RIGHT = "맞음"
+CONFIG_KEYS = ("id", "family", "model", "version", "prompt_version", "command")
+QUESTION = "이 출력은 근거에 비추어 맞는가"
+
+
+def now() -> str:
+    """기록에 남길 지금(UTC, 초)."""
+    return datetime.now(UTC).isoformat(timespec="seconds")
+
+
+def read_jsonl(path: Path) -> list[dict]:
+    """JSONL 한 줄에 객체 하나. 없으면 빈 목록."""
+    if not path.exists():
+        return []
+    return [json.loads(x) for x in path.read_text("utf-8").splitlines() if x.strip()]
+
+
+def write_json(path: Path, data: Any) -> None:
+    """사람이 읽을 수 있게 들여 쓴 JSON."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", "utf-8")
+
+
+def canon(data: Any) -> bytes:
+    """지문을 낼 때 쓰는 정해진 모양."""
+    return json.dumps(data, ensure_ascii=False, sort_keys=True).encode()
+
+
+class Human:
+    """과제 하나의 사람 판정 파일들."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.task_dir = jd.ROOT / name
+        if not (self.task_dir / "task.json").exists():
+            raise jd.Refused(f"{self.task_dir}/task.json이 없다")
+        self.spec = jd.load_json(self.task_dir / "task.json")
+        self.dir = self.task_dir / "human"
+
+    def path(self, name: str) -> Path:
+        """human/ 안의 파일."""
+        return self.dir / name
+
+    def pool(self) -> list[dict]:
+        """문제 목록(섞인 차례 그대로)."""
+        items = read_jsonl(self.path("pool.jsonl"))
+        if not items:
+            raise jd.Refused(f"{self.path('pool.jsonl')}가 없다. 먼저 build")
+        return items
+
+    def key(self) -> dict[str, str]:
+        """문제 번호 → real 또는 planted. 판정 화면은 부르지 않는다."""
+        return {
+            k: v["origin"]
+            for k, v in jd.load_json(self.path("key.json"))["items"].items()
+        }
+
+    def labels(self, round_: str) -> dict[str, str]:
+        """그 차례(first, recheck)의 판정. 같은 문제를 다시 고르면 나중 것."""
+        out = {}
+        for row in read_jsonl(self.path("labels.jsonl")):
+            if row.get("round") == round_:
+                out[str(row["id"])] = row["label"]
+        return out
+
+    def add_label(self, item_id: str, label: str, round_: str) -> None:
+        """판정 한 줄을 곧바로 덧붙인다. 멈췄다가 이어서 할 수 있다."""
+        if label not in LABELS:
+            raise jd.Refused(f"판정은 {'/'.join(LABELS)} 가운데 하나다")
+        self.dir.mkdir(parents=True, exist_ok=True)
+        row = {"id": item_id, "round": round_, "label": label, "at": now()}
+        with self.path("labels.jsonl").open("a", encoding="utf-8") as f:
+            f.write(json.dumps(row, ensure_ascii=False) + "\n")
+
+    def truth(self) -> dict[str, str]:
+        """정답: 가짜는 늘 틀림, 진짜는 사람의 첫 판정."""
+        first = self.labels("first")
+        out = {}
+        for i, origin in self.key().items():
+            if origin == "planted":
+                out[i] = WRONG
+            elif i in first:
+                out[i] = first[i]
+        return out
+
+    def all_labeled(self) -> bool:
+        """첫 판정이 모두 끝났나."""
+        first = self.labels("first")
+        return all(str(x["id"]) in first for x in self.pool())
+
+    def split(self) -> dict:
+        """나눈 결과. 없으면 Refused."""
+        if not self.path("split.json").exists():
+            raise jd.Refused("아직 나누지 않았다. 먼저 split")
+        return jd.load_json(self.path("split.json"))
+
+    def final_fingerprint(self, ids: list[str]) -> str:
+        """최종 문제와 그 사람 판정의 지문. 하나라도 바뀌면 달라진다."""
+        pool = {str(x["id"]): x for x in self.pool()}
+        first = self.labels("first")
+        key = self.key()
+        rows = [[pool[i], first.get(i), key[i]] for i in sorted(ids)]
+        return jd.sha256(canon(rows))
+
+    def config(self, name: str) -> dict:
+        """판정 모델 설정. 계열이 없거나 생성 모델과 같으면 Refused(ADR-0018 9번)."""
+        cfg = jd.load_json(self.path(f"configs/{name}.json"))
+        missing = [k for k in CONFIG_KEYS if not cfg.get(k)]
+        if missing:
+            raise jd.Refused(f"설정 {name}에 {', '.join(missing)}가 없다")
+        if jd.family_same(self.spec.get("generation_family"), cfg["family"]):
+            raise jd.Refused(
+                f"설정 {name}의 계열({cfg['family']})이 만든 모델과 같다(ADR-0018 9번)"
+            )
+        return cfg
+
+
+# 1. 문제 만들기
+
+
+def build(
+    name: str, real: Path, planted: Path, seed: int, n_real: int, n_planted: int
+) -> int:
+    """진짜에서 무작위로 n_real, 가짜에서 n_planted를 뽑아 섞고 번호를 새로 붙인다."""
+    h = Human(name)
+    if h.path("pool.jsonl").exists():
+        raise jd.Refused("이미 문제가 있다(human/pool.jsonl). 다시 만들지 않는다")
+    reals, fakes = jd.load_items(real), jd.load_items(planted)
+    if len(reals) < n_real or len(fakes) < n_planted:
+        raise jd.Refused(
+            f"진짜 {len(reals)}개, 가짜 {len(fakes)}개로는 {n_real}개와 {n_planted}개를 뽑지 못한다"
+        )
+    rng = random.Random(seed)
+    chosen = [("real", x) for x in rng.sample(reals, n_real)]
+    chosen += [("planted", x) for x in rng.sample(fakes, n_planted)]
+    rng.shuffle(chosen)
+    width = len(str(len(chosen)))
+    pool, key = [], {}
+    for n, (origin, item) in enumerate(chosen, 1):
+        new_id = f"h{n:0{width}d}"
+        # 판정하는 사람에게 보일 것만 남긴다: 원래 번호, 정답, 출처 표시를 뺀다.
+        pool.append(
+            {"id": new_id, "fields": item["fields"], "evidence": item["evidence"]}
+        )
+        key[new_id] = {"origin": origin, "source_id": item["id"]}
+    h.dir.mkdir(parents=True, exist_ok=True)
+    h.path("pool.jsonl").write_text(
+        "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in pool), "utf-8"
+    )
+    write_json(
+        h.path("key.json"),
+        {
+            "note": "판정하는 사람은 이 파일을 열지 않는다. 판정 화면도 읽지 않는다.",
+            "seed": seed,
+            "real": {
+                "file": str(real),
+                "sha256": jd.sha256(real.read_bytes()),
+                "n": n_real,
+            },
+            "planted": {
+                "file": str(planted),
+                "sha256": jd.sha256(planted.read_bytes()),
+                "n": n_planted,
+            },
+            "items": key,
+        },
+    )
+    print(f"{name}: 문제 {len(pool)}개(진짜 {n_real}, 가짜 {n_planted}), seed {seed}")
+    return 0
+
+
+# 2. 판정 화면
+
+
+PAGE = """<!doctype html><html lang="ko"><meta charset="utf-8">
+<title>사람 판정 {progress}</title>
+<style>
+body{{font-family:system-ui,sans-serif;margin:0;background:#faf7f2;color:#222}}
+header{{padding:.6rem 1rem;background:#2b2118;color:#fff}}
+main{{display:grid;grid-template-columns:1fr 1fr;gap:1rem;padding:1rem}}
+section{{background:#fff;border:1px solid #ddd;border-radius:8px;padding:1rem;overflow:auto;max-height:75vh}}
+dt{{font-weight:600;margin-top:.6rem}} pre{{white-space:pre-wrap;font:inherit;margin:.2rem 0}}
+form{{padding:0 1rem 1rem;display:flex;gap:.6rem}}
+button{{font-size:1.1rem;padding:.6rem 1.6rem;border-radius:6px;border:1px solid #888;cursor:pointer}}
+</style>
+<header>{progress} · 문제 {item_id}</header>
+<main><section><h2>판정할 것</h2><dl>{fields}</dl></section>
+<section><h2>원문 근거</h2><dl>{evidence}</dl></section></main>
+<form method="post" action="/label"><input type="hidden" name="id" value="{item_id}">
+<button name="label" value="맞음" accesskey="1">맞음 (1)</button>
+<button name="label" value="틀림" accesskey="2">틀림 (2)</button>
+<a href="/?skip={item_id}">건너뛰기</a></form></html>"""
+
+DONE = """<!doctype html><html lang="ko"><meta charset="utf-8"><title>끝</title>
+<p>{message}</p></html>"""
+
+
+def dl(pairs: list[tuple[str, str]]) -> str:
+    """정의 목록 HTML. 값은 모두 이스케이프한다."""
+    return "".join(
+        f"<dt>{html.escape(k)}</dt><dd><pre>{html.escape(v)}</pre></dd>"
+        for k, v in pairs
+    )
+
+
+def show(value: Any) -> str:
+    """칸 값을 글로."""
+    return value if isinstance(value, str) else json.dumps(value, ensure_ascii=False)
+
+
+class Queue:
+    """다음에 낼 문제. 화면은 key.json을 읽지 않는다."""
+
+    def __init__(self, h: Human) -> None:
+        self.h = h
+        self.skipped: list[str] = []
+
+    def recheck_due(self) -> list[str]:
+        """낼 날이 된 다시 묻기 문제(아직 답하지 않은 것)."""
+        path = self.h.path("recheck.json")
+        if not path.exists():
+            return []
+        r = jd.load_json(path)
+        if date.today().isoformat() < r["not_before"]:
+            return []
+        done = self.h.labels("recheck")
+        return [i for i in r["ids"] if i not in done]
+
+    def round_of(self, item_id: str) -> str:
+        """이 문제의 답이 어느 차례인가. 화면에는 보이지 않는다."""
+        first = self.h.labels("first")
+        if item_id in first and item_id in self.recheck_due():
+            return "recheck"
+        return "first"
+
+    def next(self) -> tuple[dict | None, str]:
+        """(문제, 진행 글). 없으면 (None, 까닭)."""
+        pool = self.h.pool()
+        by_id = {str(x["id"]): x for x in pool}
+        first = self.h.labels("first")
+        todo = [str(x["id"]) for x in pool if str(x["id"]) not in first]
+        # 건너뛴 것은 뒤로 보낸다.
+        todo.sort(key=lambda i: self.skipped.index(i) + 1 if i in self.skipped else 0)
+        if todo:
+            done = len(pool) - len(todo)
+            return by_id[todo[0]], f"{done}/{len(pool)}"
+        due = self.recheck_due()
+        if due:
+            due.sort(
+                key=lambda i: self.skipped.index(i) + 1 if i in self.skipped else 0
+            )
+            return by_id[due[0]], f"{len(pool)}/{len(pool)}+"
+        return None, f"{len(pool)}개를 모두 판정했다. 창을 닫아도 된다."
+
+
+def make_server(name: str, port: int) -> HTTPServer:
+    """판정 화면 서버(127.0.0.1에서만). 판정은 받을 때마다 파일에 덧붙인다."""
+    h = Human(name)
+    queue = Queue(h)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *args: Any) -> None:  # noqa: D102
+            return
+
+        def send(self, code: int, body: str, location: str | None = None) -> None:
+            data = body.encode()
+            self.send_response(code)
+            if location:
+                self.send_header("Location", location)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:  # noqa: N802
+            query = parse_qs(self.path.partition("?")[2])
+            for s in query.get("skip", []):
+                if s in queue.skipped:
+                    queue.skipped.remove(s)
+                queue.skipped.append(s)
+            item, progress = queue.next()
+            if item is None:
+                self.send(200, DONE.format(message=html.escape(progress)))
+                return
+            fields = [(k, show(v)) for k, v in item["fields"].items()]
+            evidence = [(e["source"], e["text"]) for e in item["evidence"]]
+            self.send(
+                200,
+                PAGE.format(
+                    progress=html.escape(progress),
+                    item_id=html.escape(str(item["id"])),
+                    fields=dl(fields),
+                    evidence=dl(evidence),
+                ),
+            )
+
+        def do_POST(self) -> None:  # noqa: N802
+            length = int(self.headers.get("Content-Length", 0))
+            form = parse_qs(self.rfile.read(length).decode())
+            item_id = (form.get("id") or [""])[0]
+            label = (form.get("label") or [""])[0]
+            if item_id not in {str(x["id"]) for x in h.pool()} or label not in LABELS:
+                self.send(400, DONE.format(message="알 수 없는 문제나 판정"))
+                return
+            h.add_label(item_id, label, queue.round_of(item_id))
+            if item_id in queue.skipped:
+                queue.skipped.remove(item_id)
+            self.send(303, "", location="/")
+
+    return HTTPServer(("127.0.0.1", port), Handler)
+
+
+def label(name: str, port: int) -> int:
+    """판정 화면을 띄운다. Ctrl-C로 멈추고 다시 띄우면 이어서 한다."""
+    server = make_server(name, port)
+    print(f"판정 화면: http://127.0.0.1:{server.server_port}/ (멈추려면 Ctrl-C)")
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        server.server_close()
+    return 0
+
+
+# 3. 나누기와 잠그기
+
+
+def split(name: str, seed: int, n_final: int) -> int:
+    """진짜와 가짜의 비율을 같게 해 조정용과 최종으로 나누고, 최종을 잠근다."""
+    h = Human(name)
+    if h.path("split.json").exists():
+        raise jd.Refused("이미 나눴다(human/split.json). 다시 나누지 않는다")
+    if not h.all_labeled():
+        raise jd.Refused("첫 판정이 끝나지 않았다. 모두 판정한 뒤 나눈다")
+    key = h.key()
+    groups = {
+        o: sorted(i for i, v in key.items() if v == o) for o in ("real", "planted")
+    }
+    total = len(key)
+    if not 0 < n_final < total:
+        raise jd.Refused(f"최종 문제 수는 1과 {total - 1} 사이다")
+    # 몫을 비율대로 나누고 남는 자리는 소수 부분이 큰 쪽부터 준다(최대 나머지 방식).
+    exact = {o: n_final * len(ids) / total for o, ids in groups.items()}
+    take = {o: int(x) for o, x in exact.items()}
+    for o in sorted(exact, key=lambda o: exact[o] - take[o], reverse=True):
+        if sum(take.values()) < n_final:
+            take[o] += 1
+    rng = random.Random(seed)
+    final: list[str] = []
+    for o in ("real", "planted"):
+        ids = groups[o][:]
+        rng.shuffle(ids)
+        final += ids[: take[o]]
+    final.sort()
+    calibration = sorted(set(key) - set(final))
+    write_json(
+        h.path("split.json"),
+        {
+            "seed": seed,
+            "calibration": calibration,
+            "final": final,
+            "final_counts": take,
+            "final_sha256": h.final_fingerprint(final),
+            "at": now(),
+            "note": "최종 문제는 고른 조합을 확인할 때 한 번만 쓴다. 결과를 보고 다시 조정하면 새 최종 문제가 필요하다.",
+        },
+    )
+    print(
+        f"{name}: 조정용 {len(calibration)}개, 최종 {len(final)}개"
+        f"(진짜 {take['real']}, 가짜 {take['planted']}), 최종 잠금"
+    )
+    return 0
+
+
+# 4. 판정 모델에 묻기
+
+
+def ask_one(h: Human, cfg: dict, item: dict) -> dict:
+    """문제 하나를 판정 모델에 묻는다. 격리: 새 빈 폴더, 정답과 출처 표시는 넣지 않는다."""
+    prompt_file = cfg.get("prompt_file")
+    prompt = (h.task_dir / prompt_file).read_text("utf-8") if prompt_file else ""
+    query = {
+        "question": h.spec.get("human_question", QUESTION),
+        "labels": LABELS,
+        "prompt": prompt,
+        "fields": item["fields"],
+        "evidence": item["evidence"],
+    }
+    with tempfile.TemporaryDirectory(prefix="judge-human-") as work:
+        p = subprocess.run(
+            jd.absolute(cfg["command"]),
+            input=json.dumps(query, ensure_ascii=False),
+            capture_output=True,
+            text=True,
+            check=False,
+            cwd=work,
+        )
+    try:
+        out = json.loads(p.stdout) if p.returncode == 0 else None
+    except json.JSONDecodeError:
+        out = None
+    if why := jd.output_problem(out, LABELS):
+        return {"id": item["id"], "label": None, "confidence": 0, "why": why}
+    if not jd.citations_ok(out, item):
+        return {
+            "id": item["id"],
+            "label": None,
+            "confidence": 0,
+            "why": "인용이 근거 원문에 없음",
+        }
+    return {"id": item["id"], "label": out["label"], "confidence": out["confidence"]}
+
+
+def versions(cfg: dict, h: Human) -> dict:
+    """점수와 답 파일에 남길 판과 계열."""
+    return {
+        "config": cfg["id"],
+        "model": cfg["model"],
+        "version": cfg["version"],
+        "prompt_version": cfg["prompt_version"],
+        "codebook": h.spec.get("codebook"),
+        "generation_family": h.spec.get("generation_family"),
+        "judge_family": cfg["family"],
+    }
+
+
+def ask(name: str, config_name: str) -> int:
+    """조정용 문제를 판정 모델에 묻는다. 최종 문제는 final만 묻는다."""
+    h = Human(name)
+    cfg = h.config(config_name)
+    ids = set(h.split()["calibration"])
+    items = [x for x in h.pool() if str(x["id"]) in ids]
+    rows = [ask_one(h, cfg, x) for x in items]
+    path = h.path(f"judged-{config_name}.jsonl")
+    head = {"versions": versions(cfg, h), "at": now(), "set": "calibration"}
+    path.write_text(
+        "".join(json.dumps(x, ensure_ascii=False) + "\n" for x in [head, *rows]),
+        "utf-8",
+    )
+    print(f"{name} {config_name}: 조정용 {len(rows)}개에 물었다 → {path}")
+    return 0
+
+
+def judged(h: Human, config_name: str) -> dict[str, dict]:
+    """조정용 답(문제 번호 → 답). 판이 설정과 다르면 Refused."""
+    rows = read_jsonl(h.path(f"judged-{config_name}.jsonl"))
+    if not rows:
+        raise jd.Refused(f"{config_name}의 답이 없다. 먼저 ask")
+    head, *answers = rows
+    if head.get("versions") != versions(h.config(config_name), h):
+        raise jd.Refused(f"{config_name}의 설정이 물은 뒤 바뀌었다. 다시 ask")
+    return {str(a["id"]): a for a in answers}
+
+
+# 5. 재기
+
+
+def rates(truth: dict[str, str], answers: dict[str, dict], ids: list[str]) -> dict:
+    """틀린 것을 틀렸다고 한 비율과 맞는 것을 맞다고 한 비율(따로 잰다)."""
+    wrong = [i for i in ids if truth[i] == WRONG]
+    right = [i for i in ids if truth[i] == RIGHT]
+
+    def share(xs: list[str], want: str) -> float | None:
+        return sum(answers[i]["label"] == want for i in xs) / len(xs) if xs else None
+
+    return {
+        "wrong_called_wrong": share(wrong, WRONG),
+        "right_called_right": share(right, RIGHT),
+        "n_wrong": len(wrong),
+        "n_right": len(right),
+        "unusable": sum(answers[i]["label"] is None for i in ids),
+    }
+
+
+def fmt(x: float | None) -> str:
+    """비율을 글로. 정할 수 없으면 그렇다고."""
+    return "정할 수 없음" if x is None else f"{x:.3f}"
+
+
+def measure(name: str, config_name: str) -> int:
+    """조정용에서 판정 모델의 두 비율을 따로 보인다."""
+    h = Human(name)
+    answers, truth = judged(h, config_name), h.truth()
+    r = rates(truth, answers, h.split()["calibration"])
+    print(f"{name} {config_name} 조정용:")
+    print(
+        f"  틀린 것을 틀렸다고 함: {fmt(r['wrong_called_wrong'])} ({r['n_wrong']}개 가운데)"
+    )
+    print(
+        f"  맞는 것을 맞다고 함: {fmt(r['right_called_right'])} ({r['n_right']}개 가운데)"
+    )
+    print(f"  쓸 수 없는 답: {r['unusable']}개(사람에게 간다)")
+    return 0
+
+
+def simulate_policy(
+    truth: dict[str, str],
+    answers: dict[str, dict],
+    real_ids: list[str],
+    threshold: float,
+    rate: float,
+    draws: int,
+    seed: int,
+) -> dict:
+    """사람이 일부만 본다면 AI의 잘못을 몇 개 놓쳤을지(진짜 문제로만).
+
+    규칙: 판정 모델이 「틀림」이라 하거나 답을 쓸 수 없거나 확신도가 threshold 아래면 사람이
+    본다. 나머지는 자동으로 받되, 그 가운데 rate만큼을 무작위로 사람이 본다. 놓친 것은
+    정답이 「틀림」인데 자동으로 받고 무작위로도 뽑히지 않은 것이다. 판정은 이미 있으므로
+    사람의 일이 늘지 않는다.
+    """
+    n = len(real_ids)
+    if n == 0:
+        raise jd.Refused("진짜 문제가 없다")
+    to_human = [
+        i
+        for i in real_ids
+        if answers[i]["label"] != RIGHT or answers[i]["confidence"] < threshold
+    ]
+    auto = [i for i in real_ids if i not in set(to_human)]
+    rng = random.Random(seed)
+    missed_rates, human_shares = [], []
+    for _ in range(draws):
+        sampled = {i for i in auto if rng.random() < rate}
+        missed = sum(truth[i] == WRONG and i not in sampled for i in auto)
+        missed_rates.append(missed / n)
+        human_shares.append((len(to_human) + len(sampled)) / n)
+    missed_rates.sort()
+    p95 = missed_rates[min(draws - 1, int(0.95 * draws))]
+    return {
+        "threshold": threshold,
+        "rate": rate,
+        "missed_mean": sum(missed_rates) / draws,
+        "missed_p95": p95,
+        "human_share": sum(human_shares) / draws,
+        "n_real": n,
+        "draws": draws,
+        "seed": seed,
+    }
+
+
+def real_calibration(h: Human) -> list[str]:
+    """조정용 가운데 진짜 문제."""
+    key = h.key()
+    return [i for i in h.split()["calibration"] if key[i] == "real"]
+
+
+def simulate(
+    name: str, config_name: str, threshold: float, rate: float, draws: int, seed: int
+) -> int:
+    """조합 하나를 흉내 낸다."""
+    h = Human(name)
+    s = simulate_policy(
+        h.truth(),
+        judged(h, config_name),
+        real_calibration(h),
+        threshold,
+        rate,
+        draws,
+        seed,
+    )
+    print(
+        f"{name} {config_name} 기준 {threshold} 무작위 {rate}: 놓친 비율 평균 "
+        f"{s['missed_mean']:.4f}, 95% {s['missed_p95']:.4f}, 사람이 볼 양 {s['human_share']:.3f}"
+    )
+    return 0
+
+
+CRITERIA_KEYS = ("max_error_rate", "max_human_share", "configs", "thresholds", "rates")
+
+
+def criteria(h: Human) -> tuple[dict, str]:
+    """탐색 기준과 그 지문. 첫 탐색 뒤에 바뀌었으면 Refused."""
+    path = h.path("criteria.json")
+    if not path.exists():
+        raise jd.Refused("criteria.json이 없다. 고르는 기준은 돌리기 전에 적는다")
+    c = jd.load_json(path)
+    missing = [k for k in CRITERIA_KEYS if k not in c]
+    if missing:
+        raise jd.Refused(f"criteria.json에 {', '.join(missing)}가 없다")
+    sha = jd.sha256(path.read_bytes())
+    lock = h.path("criteria.lock")
+    if lock.exists() and lock.read_text("utf-8").strip() != sha:
+        raise jd.Refused(
+            "criteria.json이 첫 탐색 뒤에 바뀌었다. 기준은 결과를 본 뒤 바꾸지 않는다"
+        )
+    return c, sha
+
+
+def search(name: str) -> int:
+    """기준에 적은 조합(설정 × 넘기는 기준 × 무작위 비율)을 모두 흉내 내고 하나를 고른다.
+
+    고르는 법: 놓친 비율의 95% 값이 max_error_rate 이하이고 사람이 볼 양이
+    max_human_share 이하인 조합 가운데 사람이 볼 양이 가장 작은 것. 같으면 놓친 비율이
+    작은 것.
+    """
+    h = Human(name)
+    c, sha = criteria(h)
+    h.path("criteria.lock").write_text(sha + "\n", "utf-8")
+    truth, real = h.truth(), real_calibration(h)
+    draws, seed = int(c.get("draws", 1000)), int(c.get("seed", 0))
+    rows = []
+    for config_name in c["configs"]:
+        answers = judged(h, config_name)
+        r = rates(truth, answers, h.split()["calibration"])
+        for t in c["thresholds"]:
+            for rate in c["rates"]:
+                s = simulate_policy(
+                    truth, answers, real, float(t), float(rate), draws, seed
+                )
+                s |= {"config": config_name, "judge_rates": r}
+                s["ok"] = (
+                    s["missed_p95"] <= c["max_error_rate"]
+                    and s["human_share"] <= c["max_human_share"]
+                )
+                rows.append(s)
+    good = sorted(
+        (s for s in rows if s["ok"]), key=lambda s: (s["human_share"], s["missed_p95"])
+    )
+    chosen = good[0] if good else None
+    write_json(
+        h.path("search.json"),
+        {"criteria_sha256": sha, "at": now(), "chosen": chosen, "rows": rows},
+    )
+    for s in rows:
+        mark = "←" if s is chosen else ("통과" if s["ok"] else "")
+        print(
+            f"{s['config']}\t기준 {s['threshold']}\t무작위 {s['rate']}\t"
+            f"놓침 95% {s['missed_p95']:.4f}\t사람 {s['human_share']:.3f}\t{mark}"
+        )
+    if chosen is None:
+        print("기준을 넘는 조합이 없다. 설정이나 지시문을 고쳐 다시 묻는다(조정용).")
+        return 1
+    print(
+        f"고른 조합: {chosen['config']}, 기준 {chosen['threshold']}, 무작위 {chosen['rate']}"
+    )
+    return 0
+
+
+# 6. 최종 확인
+
+
+def final(name: str) -> int:
+    """고른 조합으로 최종 문제를 한 번만 확인한다. 결과를 보고 다시 조정하지 않는다."""
+    h = Human(name)
+    out = h.path("final-result.json")
+    if out.exists():
+        raise jd.Refused(
+            "최종 확인은 한 번만 한다. 다시 조정했으면 새 최종 문제가 필요하다"
+        )
+    sp = h.split()
+    if h.final_fingerprint(sp["final"]) != sp["final_sha256"]:
+        raise jd.Refused("최종 문제나 그 판정이 잠근 뒤 바뀌었다")
+    c, sha = criteria(h)
+    found = (
+        jd.load_json(h.path("search.json")) if h.path("search.json").exists() else {}
+    )
+    chosen = found.get("chosen")
+    if not chosen:
+        raise jd.Refused("고른 조합이 없다. 먼저 search")
+    if found.get("criteria_sha256") != sha:
+        raise jd.Refused("탐색 뒤에 기준이 바뀌었다")
+    cfg = h.config(chosen["config"])
+    judged(h, chosen["config"])  # 탐색 때의 판과 지금 설정이 다르면 멈춘다
+    key, truth = h.key(), h.truth()
+    items = [x for x in h.pool() if str(x["id"]) in set(sp["final"])]
+    answers = {str(a["id"]): a for a in (ask_one(h, cfg, x) for x in items)}
+    real = [i for i in sp["final"] if key[i] == "real"]
+    auto = [
+        i
+        for i in real
+        if answers[i]["label"] == RIGHT
+        and answers[i]["confidence"] >= chosen["threshold"]
+    ]
+    # 무작위로 볼 몫은 기대값으로 센다: 자동으로 받은 틀린 것 가운데 (1 - rate)를 놓친다.
+    missed = sum(truth[i] == WRONG for i in auto) * (1 - chosen["rate"])
+    residual = missed / len(real) if real else None
+    human = (
+        (len(real) - len(auto) + len(auto) * chosen["rate"]) / len(real)
+        if real
+        else None
+    )
+    passed = residual is not None and residual <= c["max_error_rate"]
+    record = {
+        "task": name,
+        "set": "final",
+        **versions(cfg, h),
+        "policy": {"threshold": chosen["threshold"], "rate": chosen["rate"]},
+        "final_sha256": sp["final_sha256"],
+        "criteria_sha256": sha,
+        "n_real": len(real),
+        "n": len(items),
+        "missed_expected": residual,
+        "human_share": human,
+        "zero_error_upper_95": 3 / len(real) if real else None,
+        "judge_rates": rates(truth, answers, sp["final"]),
+        "max_error_rate": c["max_error_rate"],
+        "pass": passed,
+        "at": now(),
+    }
+    if why := jd.score_problem(record):
+        raise jd.Refused(why)
+    write_json(out, record)
+    print(
+        f"{name} 최종({len(items)}개, 진짜 {len(real)}): 놓칠 비율 {fmt(residual)}, "
+        f"사람이 볼 양 {fmt(human)} → {'통과' if passed else '떨어짐'}"
+    )
+    print(
+        f"  잘못이 하나도 없을 때도 이 수로 보일 수 있는 상한은 약 {fmt(record['zero_error_upper_95'])}다(3/n)."
+    )
+    return 0 if passed else 1
+
+
+# 7. 다시 묻기와 보고
+
+
+def recheck(name: str, seed: int, n: int, days: int) -> int:
+    """판정한 문제 n개를 골라 며칠 뒤 표시 없이 다시 낸다(사람 자신의 일치도)."""
+    h = Human(name)
+    if h.path("recheck.json").exists():
+        raise jd.Refused("이미 다시 묻기를 골랐다(human/recheck.json)")
+    first = h.labels("first")
+    ids = sorted(first)
+    if len(ids) < n:
+        raise jd.Refused(f"판정한 문제가 {len(ids)}개라 {n}개를 고르지 못한다")
+    chosen = random.Random(seed).sample(ids, n)
+    not_before = (date.today() + timedelta(days=days)).isoformat()
+    write_json(
+        h.path("recheck.json"),
+        {"seed": seed, "ids": chosen, "not_before": not_before, "at": now()},
+    )
+    print(f"{name}: 다시 묻기 {n}개, {not_before}부터 판정 화면에 나온다")
+    return 0
+
+
+def report(name: str) -> int:
+    """진행, 실제 오류율(진짜로만), 사람의 가짜 찾기, 자기 일치도."""
+    h = Human(name)
+    pool, first = h.pool(), h.labels("first")
+    print(f"{name}: 첫 판정 {len(first)}/{len(pool)}")
+    if not h.all_labeled():
+        print(
+            "  첫 판정이 끝나야 나머지 수를 보인다(가짜가 어느 것인지 드러나지 않게)."
+        )
+        return 0
+    key = h.key()
+    real = [i for i, o in key.items() if o == "real"]
+    planted = [i for i, o in key.items() if o == "planted"]
+    print(
+        f"  실제 오류율(진짜 {len(real)}개): {sum(first[i] == WRONG for i in real) / len(real):.3f}"
+    )
+    if planted:
+        caught = sum(first[i] == WRONG for i in planted) / len(planted)
+        print(f"  사람이 가짜를 틀렸다고 한 비율({len(planted)}개): {caught:.3f}")
+    again = h.labels("recheck")
+    if again:
+        pairs = [(first[i], again[i]) for i in again if i in first]
+        same = sum(a == b for a, b in pairs) / len(pairs)
+        a = jd.alpha(pairs)
+        print(
+            f"  자기 일치도(다시 묻기 {len(pairs)}개): 같은 답 {same:.3f}, "
+            f"α {'정할 수 없음' if a is None else f'{a:.3f}'}"
+        )
+    return 0
+
+
+def score_check(path: Path) -> int:
+    """점수 파일 하나를 검사한다. 정확도 근거로 쓸 수 없으면 1."""
+    why = jd.score_problem(jd.load_json(path))
+    if why:
+        raise jd.Refused(f"{path}: {why}")
+    print(f"{path}: 점수 파일 확인")
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    """``judge.py human ...``의 입구."""
+    p = argparse.ArgumentParser(
+        prog="judge human", description="사람 판정 틀(ADR-0027)"
+    )
+    sub = p.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("task")
+    b.add_argument("real", type=Path)
+    b.add_argument("planted", type=Path)
+    b.add_argument("--seed", type=int, required=True)
+    b.add_argument("--real-n", dest="n_real", type=int, default=200)
+    b.add_argument("--planted-n", dest="n_planted", type=int, default=100)
+    lab = sub.add_parser("label")
+    lab.add_argument("task")
+    lab.add_argument("--port", type=int, default=8765)
+    s = sub.add_parser("split")
+    s.add_argument("task")
+    s.add_argument("--seed", type=int, required=True)
+    s.add_argument("--final", type=int, default=100)
+    for cmd in ("ask", "measure"):
+        x = sub.add_parser(cmd)
+        x.add_argument("task")
+        x.add_argument("config")
+    sim = sub.add_parser("simulate")
+    sim.add_argument("task")
+    sim.add_argument("config")
+    sim.add_argument("--threshold", type=float, required=True)
+    sim.add_argument("--rate", type=float, required=True)
+    sim.add_argument("--draws", type=int, default=1000)
+    sim.add_argument("--seed", type=int, default=0)
+    for cmd in ("search", "final", "report"):
+        sub.add_parser(cmd).add_argument("task")
+    r = sub.add_parser("recheck")
+    r.add_argument("task")
+    r.add_argument("--seed", type=int, required=True)
+    r.add_argument("--n", type=int, default=30)
+    r.add_argument("--days", type=int, default=3)
+    sub.add_parser("score-check").add_argument("file", type=Path)
+    a = p.parse_args(argv)
+    try:
+        if a.cmd == "build":
+            return build(a.task, a.real, a.planted, a.seed, a.n_real, a.n_planted)
+        if a.cmd == "label":
+            return label(a.task, a.port)
+        if a.cmd == "split":
+            return split(a.task, a.seed, a.final)
+        if a.cmd == "ask":
+            return ask(a.task, a.config)
+        if a.cmd == "measure":
+            return measure(a.task, a.config)
+        if a.cmd == "simulate":
+            return simulate(a.task, a.config, a.threshold, a.rate, a.draws, a.seed)
+        if a.cmd == "search":
+            return search(a.task)
+        if a.cmd == "final":
+            return final(a.task)
+        if a.cmd == "recheck":
+            return recheck(a.task, a.seed, a.n, a.days)
+        if a.cmd == "report":
+            return report(a.task)
+        return score_check(a.file)
+    except jd.Refused as e:
+        print(f"사람 판정 멈춤: {e}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

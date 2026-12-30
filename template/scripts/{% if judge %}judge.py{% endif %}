@@ -284,6 +284,24 @@ def tokens_of(out: dict, query: str, stdout: str) -> tuple[int, bool]:
     return math.ceil((len(query) + len(stdout)) / 4), True
 
 
+def family_same(a: Any, b: Any) -> bool:
+    """두 계열 이름이 같은가(대소문자와 앞뒤 빈칸은 가리지 않는다)."""
+    return str(a).strip().lower() == str(b).strip().lower()
+
+
+def score_problem(score: Any) -> str | None:
+    """점수 파일이 정확도 근거로 쓰일 수 없으면 그 까닭(#195, ADR-0018 8·9번)."""
+    if not isinstance(score, dict):
+        return "점수 파일은 객체여야 한다"
+    gen, judge_family = score.get("generation_family"), score.get("judge_family")
+    for name, value in (("generation_family", gen), ("judge_family", judge_family)):
+        if not isinstance(value, str) or not value.strip():
+            return f"점수 파일에 {name}(계열)가 없다"
+    if family_same(gen, judge_family):
+        return f"만든 모델과 채점 모델이 같은 계열({gen})이다(ADR-0018 8·9번)"
+    return None
+
+
 class Runner:
     """카드를 돌리고 판정자를 부르고 결론을 낸다. 같은 입력은 다시 부르지 않는다."""
 
@@ -483,6 +501,8 @@ def exam(name: str, which: str) -> int:
             **task.versions(),
             "set": "final",
             "final_sha256": spec["final_sha256"],
+            "generation_family": task.spec["generation_family"],
+            "judge_family": task.judge["family"],
         }
         record |= {
             "criteria": criteria,
@@ -530,6 +550,8 @@ def gate(task: Task) -> None:
         raise Refused(
             f"판정자 {task.judge['id']}는 최종 시험에 통과하지 않았다({path})"
         )
+    if why := score_problem(result):
+        raise Refused(f"판정자 {task.judge['id']}의 시험 결과를 쓸 수 없다: {why}")
     diff = [k for k, v in task.versions().items() if result.get(k) != v]
     if diff:
         raise Refused(f"판이 바뀌어 다시 시험 본다: {', '.join(diff)}")
@@ -624,7 +646,15 @@ def nightly(report: Path | None) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    """명령줄 입구. 묶음이 모자라거나 문이 닫히면 1."""
+    """명령줄 입구. 묶음이 모자라거나 문이 닫히면 1.
+
+    ``human ...``은 사람 판정 틀(``scripts/judge_human.py``, ADR-0027)로 넘긴다.
+    """
+    args = sys.argv[1:] if argv is None else argv
+    if args[:1] == ["human"]:
+        import judge_human
+
+        return judge_human.main(args[1:])
     p = argparse.ArgumentParser(description="LLM 판정 틀(ADR-0019)")
     sub = p.add_subparsers(dest="cmd", required=True)
     sub.add_parser("check").add_argument("task")
