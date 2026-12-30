@@ -2235,3 +2235,99 @@ def test_renovate_reads_template_workflows() -> None:
     for patterns in (actions, custom):
         for path in [*paths, ".github/workflows/c4-pages.yml"]:
             assert any(re.search(p, path) for p in patterns), (patterns, path)
+
+
+TYPE_ERROR = 'export const n: number = "글자";\n'
+
+
+def tsc_command(text: str) -> str:
+    """워크플로나 justfile 본문에서 타입 검사 명령(pnpm exec tsc ...)을 꺼낸다."""
+    found = re.search(r"pnpm exec (tsc[^&\n]*)", text)
+    assert found, "타입 검사 명령을 찾지 못했다"
+    return found.group(1).strip()
+
+
+@pytest.fixture(scope="module")
+def typescript(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    """시험용으로 받은 TypeScript의 node_modules 폴더."""
+    if shutil.which("npm") is None:
+        pytest.skip("npm이 없다")
+    home = tmp_path_factory.mktemp("ts")
+    subprocess.run(
+        [
+            "npm",
+            "install",
+            "--silent",
+            "--no-save",
+            "--prefix",
+            str(home),
+            "typescript",
+        ],
+        check=True,
+    )
+    return home / "node_modules"
+
+
+def vite_style(path: Path) -> None:
+    """Vite react-ts 기본처럼 루트가 files: []와 references만 둔 구성."""
+    (path / "src").mkdir(parents=True)
+    (path / "src/a.ts").write_text(TYPE_ERROR, "utf-8")
+    (path / "tsconfig.json").write_text(
+        json.dumps({"files": [], "references": [{"path": "./tsconfig.app.json"}]}),
+        "utf-8",
+    )
+    (path / "tsconfig.app.json").write_text(
+        json.dumps(
+            {
+                "compilerOptions": {
+                    "composite": True,
+                    "strict": True,
+                    "tsBuildInfoFile": "./node_modules/.tmp/app.tsbuildinfo",
+                },
+                "include": ["src"],
+            }
+        ),
+        "utf-8",
+    )
+
+
+def plain_style(path: Path) -> None:
+    """참조가 없는 구성 하나."""
+    (path / "src").mkdir(parents=True)
+    (path / "src/a.ts").write_text(TYPE_ERROR, "utf-8")
+    (path / "tsconfig.json").write_text(
+        json.dumps({"compilerOptions": {"strict": True}, "include": ["src"]}),
+        "utf-8",
+    )
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("make", [vite_style, plain_style], ids=["references", "plain"])
+@pytest.mark.parametrize("source", ["workflow", "justfile"])
+def test_node_type_check_catches_errors(
+    tmp_path: Path, typescript: Path, make, source: str
+) -> None:
+    """Node 층의 타입 검사가 참조 구성과 참조 없는 구성 모두 타입 오류로 실패한다(#197).
+
+    `tsc --noEmit`는 참조(references)를 따라가지 않아,
+    Vite 기본 구성에서 파일을 0개 보고 통과했다.
+    """
+    repo = render(tmp_path / "repo", COMBOS["node"])
+    text = {
+        "workflow": (repo / ".github/workflows/node.yml").read_text("utf-8"),
+        "justfile": (repo / "justfile").read_text("utf-8"),
+    }[source]
+    command = tsc_command(text)
+    project = tmp_path / "web"
+    make(project)
+    (project / "node_modules").symlink_to(typescript)
+    tsc = typescript / ".bin/tsc"
+    result = subprocess.run(
+        [str(tsc), *command.split()[1:]],
+        cwd=project,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode != 0, f"{command}가 타입 오류를 놓쳤다\n{result.stdout}"
+    assert "TS2322" in result.stdout, result.stdout
