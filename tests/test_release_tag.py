@@ -92,6 +92,15 @@ def test_pushes_annotated_tag_with_change_list(work) -> None:
     assert "--generate-notes" not in args
 
 
+def test_heading_lines_survive_in_tag(work) -> None:
+    """#으로 시작하는 줄(제목 줄)이 주석으로 지워지지 않고 태그 설명에 그대로 남는다."""
+    repo, remote, env = work
+    done = tag_release(repo, env, "0.9.4")
+    assert done.returncode == 0, done.stdout + done.stderr
+    message = git(remote, "tag", "-l", "--format=%(contents)", "v0.9.4")
+    assert "## What's Changed" in message.splitlines()
+
+
 def test_existing_tag_is_not_moved(work) -> None:
     """같은 번호를 다시 내면 멈추고, 원격 태그는 처음 커밋을 그대로 가리킨다."""
     repo, remote, env = work

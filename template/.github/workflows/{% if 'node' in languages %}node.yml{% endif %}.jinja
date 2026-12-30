@@ -19,5 +19,6 @@ jobs:
       - run: pnpm install --frozen-lockfile
       # node_dir가 저장소 루트면 biome.json에서 renovate.json, .github/, .claude/를 제외해야 한다.
       - run: pnpm exec biome ci .
-      - run: pnpm exec tsc --noEmit
+      # -b: Vite 기본 구성처럼 루트가 references만 두면 tsc --noEmit는 파일을 하나도 보지 않는다(#197).
+      - run: pnpm exec tsc -b --noEmit
       - run: pnpm run --if-present test

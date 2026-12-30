@@ -13,7 +13,8 @@ if git ls-remote --exit-code --tags origin "refs/tags/$tag" > /dev/null 2>&1 \
 fi
 notes=$(gh api "repos/{owner}/{repo}/releases/generate-notes" \
     -f tag_name="$tag" -f target_commitish="$sha" --jq .body)
-git tag -a "$tag" -m "$tag" -m "$notes" "$sha"
+# --cleanup=verbatim: 기본 정리는 #으로 시작하는 줄을 주석으로 보고 지워 「## What's Changed」 같은 제목 줄이 빠진다.
+git tag -a --cleanup=verbatim "$tag" -m "$tag" -m "$notes" "$sha"
 if [[ "$(git cat-file -t "$tag")" != "tag" ]]; then
     echo "$tag 가 설명 있는 태그가 아닙니다. 올리지 않습니다."
     exit 1
