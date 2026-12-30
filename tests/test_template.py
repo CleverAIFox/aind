@@ -617,14 +617,54 @@ def test_renovate_waits_three_days_except_ours(repo: tuple[Path, dict]) -> None:
     assert copier["prPriority"] == 10
 
 
-def test_aind_renovate_matches_template_except_copier() -> None:
-    """aind 자신의 Renovate 설정은 copier 규칙만 빼고 템플릿과 같다."""
+def template_pins_rule(config: dict) -> dict | None:
+    """템플릿이 만드는 워크플로의 갱신을 끄는 규칙(하위 저장소에만, #201)."""
+    rules = [
+        r for r in renovate_rules(config) if "ADR-0026" in r.get("description", "")
+    ]
+    assert len(rules) <= 1
+    return rules[0] if rules else None
+
+
+def test_aind_renovate_matches_template_except_downstream_rules() -> None:
+    """aind의 Renovate 설정은 하위 저장소용 규칙 둘만 빼고 템플릿과 같다.
+
+    둘은 copier 규칙과 템플릿 워크플로 규칙이다.
+
+    aind는 템플릿 워크플로의 고정 버전을 올리는 쪽이므로 그 규칙이 없어야 한다.
+    """
     own = json.loads((ROOT / "renovate.json").read_text("utf-8"))
     tpl = json.loads((ROOT / "template/renovate.json").read_text("utf-8"))
+    assert template_pins_rule(own) is None
+    assert template_pins_rule(tpl) is not None
     tpl["packageRules"] = [
-        r for r in tpl["packageRules"] if r.get("matchManagers") != ["copier"]
+        r
+        for r in tpl["packageRules"]
+        if r.get("matchManagers") != ["copier"] and r is not template_pins_rule(tpl)
     ]
     assert own == tpl
+
+
+def test_renovate_leaves_template_workflows_to_aind(repo: tuple[Path, dict]) -> None:
+    """하위 저장소의 Renovate는 템플릿이 만드는 워크플로를 모두 건드리지 않는다(#201).
+
+    목록은 template/.github/workflows/의 파일 이름과 같아야 한다. 새 워크플로를 템플릿에
+    더하면 이 목록에도 더해야 통과한다. 저장소가 직접 만든 워크플로는 목록에 없다.
+    """
+    path, _ = repo
+    config = json.loads((path / "renovate.json").read_text("utf-8"))
+    rule = template_pins_rule(config)
+    assert rule is not None
+    assert rule["enabled"] is False
+    assert set(rule) == {"description", "matchFileNames", "enabled"}, "파일로만 고른다"
+    names = {
+        re.sub(r"\{%.*?%\}", "", f.name).removesuffix(".jinja")
+        for f in (ROOT / "template/.github/workflows").iterdir()
+    }
+    assert set(rule["matchFileNames"]) == {f".github/workflows/{n}" for n in names}
+    assert ".github/workflows/release.yml" not in rule["matchFileNames"]
+    for wf in (path / ".github/workflows").iterdir():
+        assert f".github/workflows/{wf.name}" in rule["matchFileNames"], wf.name
 
 
 def test_renovate_runs_on_dashboard_edit_and_has_heartbeat() -> None:
@@ -2331,3 +2371,17 @@ def test_node_type_check_catches_errors(
     )
     assert result.returncode != 0, f"{command}가 타입 오류를 놓쳤다\n{result.stdout}"
     assert "TS2322" in result.stdout, result.stdout
+
+
+def test_agents_says_delete_branch_when_closing_renovate_pr(
+    repo: tuple[Path, dict],
+) -> None:
+    """Renovate PR을 닫을 때 브랜치도 지운다는 규칙이 생성된 AGENTS.md에 있다.
+
+    닫힌 PR의 renovate/* 브랜치가 남아 0.9.4 예행연습이 멈췄다(CleverAIFox/ptah#93).
+    """
+    path, _ = repo
+    text = (path / "AGENTS.md").read_text("utf-8")
+    assert "Renovate PR을 병합하지 않고 닫을 때는 브랜치도 함께 지운다" in text
+    assert "--delete-branch" in text
+    assert "aind ADR-0026" in text

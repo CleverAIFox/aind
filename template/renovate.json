@@ -64,6 +64,23 @@
       "prPriority": 10
     },
     {
+      "description": "템플릿이 만드는 워크플로의 고정 버전(액션 digest, 도구 버전)은 aind만 올리고 템플릿 갱신으로 받는다(ADR-0026, aind#201). 하위 저장소가 직접 만든 워크플로는 이 목록에 없어 스스로 올린다. 액션의 보안 경보가 나오면 aind가 곧바로 수정판을 낸다.",
+      "matchFileNames": [
+        ".github/workflows/c4-pages.yml",
+        ".github/workflows/ci.yml",
+        ".github/workflows/crash.yml",
+        ".github/workflows/dependency-review.yml",
+        ".github/workflows/issue-checklist.yml",
+        ".github/workflows/java.yml",
+        ".github/workflows/judge-nightly.yml",
+        ".github/workflows/node.yml",
+        ".github/workflows/notes-daily.yml",
+        ".github/workflows/notes-sources.yml",
+        ".github/workflows/python.yml"
+      ],
+      "enabled": false
+    },
+    {
       "description": "PostgreSQL 이미지의 주 버전은 데이터 폴더가 호환되지 않아 사람이 데이터를 옮겨야 한다. PR은 열되 자동 병합하지 않고 '사람' 라벨을 붙인다(사용자 승인). 부 버전은 위 규칙대로 묶어 자동 병합한다.",
       "matchDatasources": [
         "docker"
