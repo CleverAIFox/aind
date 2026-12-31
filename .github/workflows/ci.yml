@@ -26,7 +26,7 @@ jobs:
     permissions:
       pull-requests: read
     steps:
-      - uses: amannn/action-semantic-pull-request@66e72920af32222769c386d81f89656ebcb6d6d5 # v6.1.4
+      - uses: amannn/action-semantic-pull-request@b0fd9c20aede61f407aa35cbbc880859a51ceac5 # v6.1.5
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       # PR 본문의 "## 근거" 칸을 검사한다. 근거가 없으면 "없음: 이유". 봇 PR(Renovate 등)은 건너뛰고, 에이전트 App(cleverfox-agent)의 PR은 사람과 같게 본다.
